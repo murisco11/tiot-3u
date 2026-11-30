@@ -5,8 +5,9 @@
 1. Inicie o stack do projeto e abra o Home Assistant em `http://localhost:8123`.
 2. Conclua o onboarding e crie a conta administradora.
 3. Em **Configurações > Dispositivos e serviços**, adicione a integração **MQTT**. Use host `mosquitto`, porta `1883`, usuário `ha` e a senha `MQTT_PASS_HA` definida no `.env` da raiz.
-4. No perfil do usuário, crie um token de acesso de longa duração e configure-o como `HA_TOKEN` no `.env` da raiz para o agente.
-5. O painel YAML **Estufa** aparece na barra lateral. O dashboard está em `config/dashboards/estufa.yaml` e a planta baixa em `config/www/estufa.svg`.
+4. **Reinicie o Home Assistant uma vez** (Configurações > Sistema > Reiniciar, ou `docker compose restart homeassistant`). Sem isso, a automação dos comandos com `/` fica sem assinatura em `bot/entrada`: ela falha ao iniciar quando o MQTT ainda não existe e a recarga das automações não refaz a assinatura (visto no teste de 2026-11-30).
+5. No perfil do usuário, crie um token de acesso de longa duração e configure-o como `HA_TOKEN` no `.env` da raiz para o agente.
+6. O painel YAML **Estufa** aparece na barra lateral. O dashboard está em `config/dashboards/estufa.yaml` e a planta baixa em `config/www/estufa.svg`.
 
 ## Decisões e uso
 
@@ -38,7 +39,8 @@
 - `check_config` da imagem `home-assistant:stable` rodou numa cópia da pasta, sem erros (2026-11-30, pelo coordenador).
 - Um HA temporário subiu com essa configuração: os YAML carregaram; os únicos avisos foram as entidades MQTT inexistentes e a assinatura de `bot/entrada`, esperados sem broker configurado.
 - Ajustes do coordenador: texto do alerta de umidade (não sugere mais `/ligar bomba`, que é recusado), `/status` com "ligado/desligado", `para` sempre como texto no JSON e `lovelace` sem `mode: yaml` no topo (o painel inicial do HA continua no modo padrão).
-- Não foi possível verificar a integração MQTT em execução, a comunicação com o simulador/broker, o recebimento no WhatsApp, nem o comportamento visual do dashboard dentro do frontend do HA.
+- Teste integrado do coordenador (2026-11-30, broker + HA + simulador no compose, HA com cópia da config): as 13 entidades do contrato existem com os entity_ids exatos; `/status`, `/ligar bomba` (recusado) e `/LIGAR   Ventilador` responderam em `bot/saida` com JSON válido e `para` como texto; onda de calor gerou o alerta de 30 °C e o ventilador baixou a temperatura; modo noite apagou a luz e avisou; falha de sensor gerou o aviso de 30 s e o de retorno.
+- Não testados ainda: limite de 10 min da bomba, rega do modo férias, aviso de agente fora do ar, o visual do dashboard no navegador e a entrega real no WhatsApp.
 
 ## Pedidos para fora da pasta
 
