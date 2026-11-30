@@ -6,7 +6,7 @@ from agente.security import autorizado, confirmar_sim
 from agente.model import ClienteModelo
 from agente.history import estatisticas
 from agente.tools import RegistroFerramentas
-from agente.orchestrator import Orquestrador, FALLBACK
+from agente.orchestrator import Orquestrador, FALLBACK, NADA_FEITO, alegacao_sem_ferramenta
 
 
 class FalsoMQTT:
@@ -278,3 +278,35 @@ def test_argumento_inventado_e_descartado(tmp_path):
     _, mqtt, ferramentas, _, _, _ = setup(tmp_path, FakeModel([]))
     resultado = ferramentas.executar("ler_sensor", {"nome": "umidade", "sensor": "umidade"}, "5584999999999")
     assert resultado["permitido"]
+
+
+def test_alucinacao_corrigida_com_nova_tentativa(tmp_path):
+    chamada = {"function": {"name": "controlar_dispositivo", "arguments": {"nome": "bomba", "acao": "ligar", "minutos": 3}}}
+    agent, mqtt, _, audit, _, pendencias = setup(tmp_path, FakeModel([("Bomba ligada por 3 minutos.", []), ("", [chamada])]))
+    agent.processar({"de": "5584999999999", "texto": "liga a bomba por 3 minutos"})
+    resposta = [x[0][1]["texto"] for x in mqtt.mensagens if x[0][0] == "bot/saida"][-1]
+    assert resposta == "Confirma ligar a bomba por 3 min? Responda SIM"
+    assert pendencias["5584999999999"]["minutos"] == 3
+    assert audit.items[-1]["alucinacao_corrigida"] == "Bomba ligada por 3 minutos."
+
+
+def test_alucinacao_persistente_vira_nada_feito(tmp_path):
+    agent, mqtt, _, _, _, _ = setup(tmp_path, FakeModel([("Liguei o ventilador.", []), ("Pronto, liguei.", [])]))
+    agent.processar({"de": "5584999999999", "texto": "liga o ventilador"})
+    resposta = [x[0][1]["texto"] for x in mqtt.mensagens if x[0][0] == "bot/saida"][-1]
+    assert resposta == NADA_FEITO
+    assert not any(x[0][0].startswith("estufa/dispositivo/") for x in mqtt.mensagens)
+
+
+def test_recusa_com_negacao_nao_e_alucinacao():
+    assert not alegacao_sem_ferramenta("Não liguei a luz porque é noite.", [], False)
+    assert alegacao_sem_ferramenta("Ventilador ligado.", [], False)
+    assert not alegacao_sem_ferramenta("O ventilador está ligado.", [{"nome": "listar_dispositivos"}], False)
+
+
+def test_historico_guarda_chamadas_de_ferramenta(tmp_path):
+    chamada = {"function": {"name": "controlar_dispositivo", "arguments": {"nome": "ventilador", "acao": "ligar"}}}
+    agent, _, _, _, _, _ = setup(tmp_path, FakeModel([("", [chamada]), ("Ventilador ligado.", [])]))
+    agent.processar({"de": "5584999999999", "texto": "liga o ventilador"})
+    papeis = [m["role"] for m in agent.historicos["5584999999999"][0][1]]
+    assert papeis == ["user", "assistant", "tool", "assistant"]
