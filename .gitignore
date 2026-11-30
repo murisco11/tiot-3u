@@ -1,6 +1,9 @@
 .env
 *.log
 
+.alethe/
+Microsoft/
+
 **/.venv/
 **/__pycache__/
 **/.pytest_cache/
