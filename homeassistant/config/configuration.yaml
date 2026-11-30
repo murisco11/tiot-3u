@@ -1,0 +1,156 @@
+﻿default_config:
+
+homeassistant:
+  name: Estufa
+  unit_system: metric
+  time_zone: America/Sao_Paulo
+  country: BR
+  language: pt-BR
+  currency: BRL
+
+recorder:
+  db_url: sqlite:////data/home-assistant_v2.db
+  purge_keep_days: 10
+
+mqtt:
+  sensor:
+    - name: Temperatura
+      unique_id: estufa_temperatura
+      default_entity_id: sensor.estufa_temperatura
+      state_topic: estufa/sensor/temperatura
+      availability_topic: estufa/sensor/disponibilidade
+      payload_available: online
+      payload_not_available: offline
+      device_class: temperature
+      state_class: measurement
+      unit_of_measurement: °C
+      device: &estufa_device
+        identifiers: [estufa]
+        name: Estufa
+      suggested_display_precision: 1
+    - name: Umidade
+      unique_id: estufa_umidade
+      default_entity_id: sensor.estufa_umidade
+      state_topic: estufa/sensor/umidade
+      availability_topic: estufa/sensor/disponibilidade
+      payload_available: online
+      payload_not_available: offline
+      device_class: humidity
+      state_class: measurement
+      unit_of_measurement: '%'
+      device: *estufa_device
+      suggested_display_precision: 1
+    - name: Luminosidade
+      unique_id: estufa_luminosidade
+      default_entity_id: sensor.estufa_luminosidade
+      state_topic: estufa/sensor/luminosidade
+      availability_topic: estufa/sensor/disponibilidade
+      payload_available: online
+      payload_not_available: offline
+      device_class: illuminance
+      state_class: measurement
+      unit_of_measurement: lx
+      device: *estufa_device
+    - name: Modelo IA
+      unique_id: estufa_modelo_ia
+      default_entity_id: sensor.estufa_modelo_ia
+      state_topic: agente/modelo/status
+      value_template: "{{ 'Disponível' if value == 'ok' else 'Falha' if value == 'falha' else value }}"
+      device: *estufa_device
+    - name: Última ação do agente
+      unique_id: estufa_ultima_acao_agente
+      default_entity_id: sensor.estufa_ultima_acao_agente
+      state_topic: agente/auditoria
+      value_template: "{{ (value_json.entendido | default(value_json.resposta | default('Evento registrado')))[:255] }}"
+      json_attributes_topic: agente/auditoria
+      device: *estufa_device
+    - name: Alertas ativos
+      unique_id: estufa_alertas_ativos
+      default_entity_id: sensor.estufa_alertas_ativos
+      state_topic: agente/alertas
+      value_template: "{{ value_json.ativos | default([]) | count }}"
+      json_attributes_topic: agente/alertas
+      device: *estufa_device
+  switch:
+    - name: Ventilador
+      unique_id: estufa_ventilador
+      default_entity_id: switch.estufa_ventilador
+      state_topic: estufa/dispositivo/ventilador/estado
+      command_topic: estufa/dispositivo/ventilador/set
+      payload_on: 'ON'
+      payload_off: 'OFF'
+      icon: mdi:fan
+      device: *estufa_device
+    - name: Luz
+      unique_id: estufa_luz
+      default_entity_id: switch.estufa_luz
+      state_topic: estufa/dispositivo/luz/estado
+      command_topic: estufa/dispositivo/luz/set
+      payload_on: 'ON'
+      payload_off: 'OFF'
+      icon: mdi:lightbulb-on
+      device: *estufa_device
+    - name: Bomba
+      unique_id: estufa_bomba
+      default_entity_id: switch.estufa_bomba
+      state_topic: estufa/dispositivo/bomba/estado
+      command_topic: estufa/dispositivo/bomba/set
+      payload_on: 'ON'
+      payload_off: 'OFF'
+      icon: mdi:water-pump
+      device: *estufa_device
+  select:
+    - name: Modo
+      unique_id: estufa_modo
+      default_entity_id: select.estufa_modo
+      state_topic: estufa/modo/estado
+      command_topic: estufa/modo/set
+      options: [normal, noite, ferias]
+      icon: mdi:weather-sunny
+      device: *estufa_device
+    - name: Cenário
+      unique_id: estufa_cenario
+      default_entity_id: select.estufa_cenario
+      state_topic: estufa/simulacao/cenario/estado
+      command_topic: estufa/simulacao/cenario/set
+      options: [normal, onda_calor, seca, falha_sensor]
+      icon: mdi:flask
+      device: *estufa_device
+  binary_sensor:
+    - name: Agente online
+      unique_id: estufa_agente_online
+      default_entity_id: binary_sensor.estufa_agente_online
+      state_topic: agente/status
+      payload_on: online
+      payload_off: offline
+      device_class: connectivity
+      device: *estufa_device
+    - name: Bot online
+      unique_id: estufa_bot_online
+      default_entity_id: binary_sensor.estufa_bot_online
+      state_topic: bot/status
+      payload_on: online
+      payload_off: offline
+      device_class: connectivity
+      device: *estufa_device
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+counter:
+  regas_ferias:
+    name: Regas no modo férias hoje
+    icon: mdi:counter
+    initial: 0
+    step: 1
+    maximum: 4
+
+lovelace:
+  dashboards:
+    estufa-painel:
+      mode: yaml
+      title: Estufa
+      icon: mdi:sprout
+      show_in_sidebar: true
+      filename: dashboards/estufa.yaml

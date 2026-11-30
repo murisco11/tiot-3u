@@ -1,0 +1,138 @@
+﻿title: Estufa
+views:
+  - title: Agora
+    path: agora
+    icon: mdi:sprout
+    cards:
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+          - type: gauge
+            entity: sensor.estufa_temperatura
+            name: Temperatura
+            min: 0
+            max: 45
+            severity:
+              green: 0
+              yellow: 28
+              red: 30
+          - type: gauge
+            entity: sensor.estufa_umidade
+            name: Umidade
+            min: 0
+            max: 100
+            severity:
+              red: 0
+              yellow: 30
+              green: 40
+      - type: entities
+        title: Ambiente e controles
+        show_header_toggle: false
+        entities:
+          - sensor.estufa_luminosidade
+          - switch.estufa_ventilador
+          - switch.estufa_luz
+          - switch.estufa_bomba
+          - select.estufa_modo
+      - type: picture-elements
+        title: Planta baixa da estufa
+        image: /local/estufa.svg
+        elements:
+          - type: state-icon
+            entity: switch.estufa_ventilador
+            style: {left: 18%, top: 25%}
+          - type: state-icon
+            entity: switch.estufa_luz
+            style: {left: 50%, top: 22%}
+          - type: state-icon
+            entity: switch.estufa_bomba
+            style: {left: 82%, top: 25%}
+          - type: state-label
+            entity: sensor.estufa_temperatura
+            style: {left: 25%, top: 78%}
+          - type: state-label
+            entity: sensor.estufa_umidade
+            style: {left: 75%, top: 78%}
+          - type: state-icon
+            entity: sensor.estufa_luminosidade
+            style: {left: 50%, top: 88%}
+      - type: entities
+        title: Serviços e alertas
+        entities:
+          - binary_sensor.estufa_agente_online
+          - binary_sensor.estufa_bot_online
+          - sensor.estufa_modelo_ia
+          - sensor.estufa_alertas_ativos
+
+  - title: Histórico
+    path: historico
+    icon: mdi:chart-timeline-variant
+    cards:
+      - type: history-graph
+        title: Temperatura e umidade · últimas 6 horas
+        hours_to_show: 6
+        entities:
+          - sensor.estufa_temperatura
+          - sensor.estufa_umidade
+      - type: history-graph
+        title: Temperatura e umidade · últimas 24 horas
+        hours_to_show: 24
+        entities:
+          - sensor.estufa_temperatura
+          - sensor.estufa_umidade
+      - type: statistics-graph
+        title: Estatísticas dos últimos 7 dias
+        period: day
+        days_to_show: 7
+        stat_types: [min, mean, max]
+        entities:
+          - sensor.estufa_temperatura
+          - sensor.estufa_umidade
+
+  - title: Agente IA
+    path: agente-ia
+    icon: mdi:robot
+    cards:
+      - type: entities
+        title: Estado do agente
+        entities:
+          - binary_sensor.estufa_agente_online
+          - sensor.estufa_modelo_ia
+          - sensor.estufa_ultima_acao_agente
+          - sensor.estufa_alertas_ativos
+      - type: markdown
+        title: Último registro de auditoria
+        content: >-
+          **Resumo:** {{ states('sensor.estufa_ultima_acao_agente') }}
+
+          **Dados completos:** `{{ state_attr('sensor.estufa_ultima_acao_agente', 'entendido') or state_attr('sensor.estufa_ultima_acao_agente', 'resposta') or 'Sem dados' }}`
+      - type: logbook
+        title: Atividade da estufa · últimas 24 horas
+        hours_to_show: 24
+        entities:
+          - sensor.estufa_temperatura
+          - sensor.estufa_umidade
+          - sensor.estufa_luminosidade
+          - switch.estufa_ventilador
+          - switch.estufa_luz
+          - switch.estufa_bomba
+          - select.estufa_modo
+          - binary_sensor.estufa_agente_online
+          - binary_sensor.estufa_bot_online
+
+  - title: Simulação
+    path: simulacao
+    icon: mdi:flask
+    cards:
+      - type: entities
+        title: Cenário do simulador
+        entities:
+          - select.estufa_cenario
+      - type: markdown
+        title: Cenários disponíveis
+        content: |
+          - **Normal:** condições estáveis de referência.
+          - **Onda de calor:** temperatura elevada para demonstrar alerta e ventilação.
+          - **Seca:** umidade baixa para demonstrar os alertas e a rega do modo férias.
+          - **Falha do sensor:** interrompe a leitura para demonstrar aviso de indisponibilidade e retorno.

@@ -1,0 +1,259 @@
+﻿- id: alerta_temperatura_alta
+  alias: Alerta de temperatura alta
+  description: Avisa quando a temperatura cruza 30 °C, com repetição limitada a 15 minutos.
+  mode: single
+  trigger:
+    - platform: numeric_state
+      entity_id: sensor.estufa_temperatura
+      above: 29.9
+      for: "00:00:01"
+  condition:
+    - condition: template
+      value_template: "{{ this.attributes.last_triggered is none or (now() - this.attributes.last_triggered).total_seconds() >= 900 }}"
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        payload: "{{ {'texto': 'Alerta: temperatura em ' ~ states('sensor.estufa_temperatura') ~ ' °C. Sugestão: /ligar ventilador', 'imagem': none, 'origem': 'ha', 'para': none} | tojson }}"
+
+- id: alerta_umidade_baixa
+  alias: Alerta de umidade baixa
+  description: Avisa quando a umidade cruza 30 por cento, com repetição limitada a 15 minutos.
+  mode: single
+  trigger:
+    - platform: numeric_state
+      entity_id: sensor.estufa_umidade
+      below: 30.1
+      for: "00:00:01"
+  condition:
+    - condition: template
+      value_template: "{{ this.attributes.last_triggered is none or (now() - this.attributes.last_triggered).total_seconds() >= 900 }}"
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        payload: "{{ {'texto': 'Alerta: umidade em ' ~ states('sensor.estufa_umidade') ~ '%. Sugestão: peça para o agente regar (ele pede confirmação) ou ligue a bomba no painel.', 'imagem': none, 'origem': 'ha', 'para': none} | tojson }}"
+
+- id: temperatura_sem_sinal
+  alias: Sensor de temperatura sem sinal
+  description: Avisa quando a entidade de temperatura fica indisponível por 30 segundos.
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.estufa_temperatura
+      to: unavailable
+      for: "00:00:30"
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        payload: "{{ {'texto': 'Aviso: sensor de temperatura sem sinal há 30 segundos.', 'imagem': none, 'origem': 'ha', 'para': none} | tojson }}"
+
+- id: temperatura_retorno
+  alias: Sensor de temperatura voltou
+  description: Avisa quando a temperatura volta a ficar disponível.
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.estufa_temperatura
+      from: unavailable
+  condition:
+    - condition: template
+      value_template: "{{ trigger.to_state is not none and is_number(trigger.to_state.state) }}"
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        payload: "{{ {'texto': 'O sensor de temperatura voltou. Leitura atual: ' ~ states('sensor.estufa_temperatura') ~ ' °C.', 'imagem': none, 'origem': 'ha', 'para': none} | tojson }}"
+
+- id: limite_bomba_dez_minutos
+  alias: Limite de segurança da bomba
+  description: Desliga a bomba após dez minutos ligada e avisa pelo WhatsApp.
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: switch.estufa_bomba
+      to: 'on'
+      for: "00:10:00"
+  action:
+    - service: switch.turn_off
+      target:
+        entity_id: switch.estufa_bomba
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        payload: "{{ {'texto': 'Limite de segurança: desliguei a bomba após 10 minutos ligada.', 'imagem': none, 'origem': 'ha', 'para': none} | tojson }}"
+
+- id: entrar_modo_noite_desliga_luz
+  alias: Modo noite apaga a luz
+  description: Apaga a luz de cultivo ao entrar no modo noite.
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: select.estufa_modo
+      to: noite
+  action:
+    - service: switch.turn_off
+      target:
+        entity_id: switch.estufa_luz
+
+- id: impedir_luz_modo_noite
+  alias: Impedir luz durante modo noite
+  description: Desliga a luz se for ligada durante o modo noite e avisa.
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: switch.estufa_luz
+      to: 'on'
+  condition:
+    - condition: state
+      entity_id: select.estufa_modo
+      state: noite
+  action:
+    - service: switch.turn_off
+      target:
+        entity_id: switch.estufa_luz
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        payload: "{{ {'texto': 'A luz foi desligada: no modo noite as plantas precisam de escuro.', 'imagem': none, 'origem': 'ha', 'para': none} | tojson }}"
+
+- id: rega_automatica_ferias
+  alias: Rega automática no modo férias
+  description: Rega por três minutos quando a umidade fica abaixo de 40 por cento, até quatro vezes ao dia.
+  mode: single
+  trigger:
+    - platform: numeric_state
+      entity_id: sensor.estufa_umidade
+      below: 40
+      for: "00:01:00"
+  condition:
+    - condition: state
+      entity_id: select.estufa_modo
+      state: ferias
+    - condition: state
+      entity_id: switch.estufa_bomba
+      state: 'off'
+    - condition: numeric_state
+      entity_id: counter.regas_ferias
+      below: 4
+  action:
+    - service: switch.turn_on
+      target:
+        entity_id: switch.estufa_bomba
+    - delay: "00:03:00"
+    - service: switch.turn_off
+      target:
+        entity_id: switch.estufa_bomba
+    - service: counter.increment
+      target:
+        entity_id: counter.regas_ferias
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        payload: "{{ {'texto': 'Rega automática do modo férias concluída. Regas hoje: ' ~ states('counter.regas_ferias') ~ '/4.', 'imagem': none, 'origem': 'ha', 'para': none} | tojson }}"
+
+- id: zerar_contador_regas
+  alias: Zerar contador diário de regas
+  description: Zera à meia-noite o limite diário de regas do modo férias.
+  mode: single
+  trigger:
+    - platform: time
+      at: '00:00:00'
+  action:
+    - service: counter.reset
+      target:
+        entity_id: counter.regas_ferias
+
+- id: agente_fora_do_ar
+  alias: Agente fora do ar
+  description: Avisa após um minuto offline e informa que os comandos simples continuam disponíveis.
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: binary_sensor.estufa_agente_online
+      to: 'off'
+      for: "00:01:00"
+  action:
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        payload: "{{ {'texto': 'O agente está fora do ar. Os comandos / continuam funcionando pelo Home Assistant.', 'imagem': none, 'origem': 'ha', 'para': none} | tojson }}"
+
+- id: comandos_whatsapp_basicos
+  alias: Comandos simples pelo WhatsApp
+  description: Responde aos comandos iniciados por barra sem depender do agente.
+  mode: parallel
+  max: 20
+  trigger:
+    - platform: mqtt
+      topic: bot/entrada
+  variables:
+    texto: "{{ (trigger.payload_json.texto | default('') | trim | lower | regex_replace('\\s+', ' ')) }}"
+    numero: "{{ trigger.payload_json.de | default('') }}"
+    resposta: >-
+      {% if texto == '/status' %}Estufa: temperatura {{ states('sensor.estufa_temperatura') }} °C, umidade {{ states('sensor.estufa_umidade') }}%, ventilador {{ iif(is_state('switch.estufa_ventilador', 'on'), 'ligado', 'desligado') }}, luz {{ iif(is_state('switch.estufa_luz', 'on'), 'ligada', 'desligada') }}, bomba {{ iif(is_state('switch.estufa_bomba', 'on'), 'ligada', 'desligada') }}, modo {{ states('select.estufa_modo') }}.
+      {% elif texto == '/ligar bomba' %}Não posso ligar a bomba por comando simples. Use o painel ou peça ao agente, que solicitará confirmação.
+      {% elif texto == '/ligar luz' and is_state('select.estufa_modo', 'noite') %}Não liguei a luz: no modo noite as plantas precisam de escuro.
+      {% elif texto == '/ligar luz' %}Luz ligada.
+      {% elif texto == '/ligar ventilador' %}Ventilador ligado.
+      {% elif texto == '/desligar ventilador' %}Ventilador desligado.
+      {% elif texto == '/desligar luz' %}Luz desligada.
+      {% elif texto == '/desligar bomba' %}Bomba desligada.
+      {% elif texto in ['/modo normal', '/modo noite', '/modo ferias'] %}Modo alterado para {{ texto.split(' ')[1] }}.
+      {% else %}Comandos: /status, /ligar ventilador, /ligar luz, /ligar bomba (recusado), /desligar ventilador, /desligar luz, /desligar bomba, /modo normal, /modo noite, /modo ferias, /ajuda.{% endif %}
+  condition:
+    - condition: template
+      value_template: "{{ texto.startswith('/') }}"
+  action:
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: "{{ texto == '/ligar ventilador' }}"
+          sequence:
+            - service: switch.turn_on
+              target:
+                entity_id: switch.estufa_ventilador
+        - conditions:
+            - condition: template
+              value_template: "{{ texto == '/ligar luz' and not is_state('select.estufa_modo', 'noite') }}"
+          sequence:
+            - service: switch.turn_on
+              target:
+                entity_id: switch.estufa_luz
+        - conditions:
+            - condition: template
+              value_template: "{{ texto == '/desligar ventilador' }}"
+          sequence:
+            - service: switch.turn_off
+              target:
+                entity_id: switch.estufa_ventilador
+        - conditions:
+            - condition: template
+              value_template: "{{ texto == '/desligar luz' }}"
+          sequence:
+            - service: switch.turn_off
+              target:
+                entity_id: switch.estufa_luz
+        - conditions:
+            - condition: template
+              value_template: "{{ texto == '/desligar bomba' }}"
+          sequence:
+            - service: switch.turn_off
+              target:
+                entity_id: switch.estufa_bomba
+        - conditions:
+            - condition: template
+              value_template: "{{ texto in ['/modo normal', '/modo noite', '/modo ferias'] }}"
+          sequence:
+            - service: select.select_option
+              target:
+                entity_id: select.estufa_modo
+              data:
+                option: "{{ texto.split(' ')[1] }}"
+    - service: mqtt.publish
+      data:
+        topic: bot/saida
+        payload: "{{ {'texto': resposta | trim, 'imagem': none, 'origem': 'ha', 'para': numero | string} | tojson }}"
+
+
