@@ -1,4 +1,4 @@
-﻿# Agente da estufa
+# Agente da estufa
 
 ## Como rodar
 

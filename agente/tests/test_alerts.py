@@ -1,4 +1,4 @@
-﻿from agente.alerts import Alertas
+from agente.alerts import Alertas
 
 
 class BrokerFalso:
