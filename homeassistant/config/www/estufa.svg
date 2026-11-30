@@ -1,0 +1,11 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480">
+<defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#edf8f1"/><stop offset="1" stop-color="#d9eee1"/></linearGradient></defs>
+<rect width="1000" height="480" rx="28" fill="url(#bg)"/>
+<rect x="60" y="54" width="880" height="370" rx="22" fill="#fffdf6" stroke="#73977b" stroke-width="8"/>
+<path d="M90 102h820M90 376h820" stroke="#b2c8b5" stroke-width="5"/>
+<rect x="155" y="165" width="690" height="62" rx="28" fill="#8ac38e"/><rect x="155" y="270" width="690" height="62" rx="28" fill="#77b97e"/>
+<path d="M185 195h630M185 300h630" stroke="#d8edc9" stroke-width="7" stroke-dasharray="4 24"/>
+<g fill="#438a52"><circle cx="250" cy="194" r="15"/><circle cx="330" cy="194" r="15"/><circle cx="410" cy="194" r="15"/><circle cx="490" cy="194" r="15"/><circle cx="570" cy="194" r="15"/><circle cx="650" cy="194" r="15"/><circle cx="730" cy="194" r="15"/><circle cx="250" cy="299" r="15"/><circle cx="330" cy="299" r="15"/><circle cx="410" cy="299" r="15"/><circle cx="490" cy="299" r="15"/><circle cx="570" cy="299" r="15"/><circle cx="650" cy="299" r="15"/><circle cx="730" cy="299" r="15"/></g>
+<text x="500" y="92" text-anchor="middle" font-family="sans-serif" font-size="26" fill="#42634a">ESTUFA · PLANTA BAIXA</text>
+<text x="500" y="405" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#66836b">Canteiros · ventilação · iluminação · irrigação</text>
+</svg>

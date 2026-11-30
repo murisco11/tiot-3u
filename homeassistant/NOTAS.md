@@ -1,0 +1,46 @@
+﻿# Estufa Home Assistant
+
+## Primeiro uso
+
+1. Inicie o stack do projeto e abra o Home Assistant em `http://localhost:8123`.
+2. Conclua o onboarding e crie a conta administradora.
+3. Em **Configurações > Dispositivos e serviços**, adicione a integração **MQTT**. Use host `mosquitto`, porta `1883`, usuário `ha` e a senha `MQTT_PASS_HA` definida no `.env` da raiz.
+4. No perfil do usuário, crie um token de acesso de longa duração e configure-o como `HA_TOKEN` no `.env` da raiz para o agente.
+5. O painel YAML **Estufa** aparece na barra lateral. O dashboard está em `config/dashboards/estufa.yaml` e a planta baixa em `config/www/estufa.svg`.
+
+## Decisões e uso
+
+- Os entity_ids solicitados são fixados com `default_entity_id`, documentado pela integração MQTT atual. Todas as entidades usam o identificador do dispositivo `estufa`.
+- O banco do Recorder vai para `/data/home-assistant_v2.db`, conforme o volume de dados do Compose, com retenção de dez dias.
+- O contador `counter.regas_ferias` é persistente do HA e a automação o zera diariamente. A rega ocorre após um minuto abaixo de 40%, por três minutos, até quatro vezes ao dia.
+- As mensagens de saída das automações usam JSON serializado por `tojson`, `origem: ha` e respondem ao número indicado em `de` quando há comando recebido.
+- Para exportar a configuração do trabalho, entregue/versione esta pasta `homeassistant/`, preservando `config/configuration.yaml`, `config/automations.yaml`, `config/scripts.yaml`, `config/scenes.yaml`, `config/dashboards/estufa.yaml` e `config/www/estufa.svg`. O HA cria dados próprios em execução; esses dados não fazem parte deste entregável.
+
+## Automações
+
+- Alerta de temperatura acima de 30 °C, no máximo uma vez a cada 15 minutos.
+- Alerta de umidade abaixo de 30%, no máximo uma vez a cada 15 minutos.
+- Aviso após 30 segundos sem sensor de temperatura e aviso de retorno.
+- Desligamento de segurança da bomba após dez minutos.
+- Apagar a luz ao entrar no modo noite, e bloquear novo acionamento com aviso.
+- Rega controlada no modo férias e reinício diário do limite.
+- Aviso quando o agente permanece offline por um minuto.
+- Comandos `/status`, `/ligar`, `/desligar`, `/modo` e ajuda pelo tópico `bot/entrada`, independentemente do agente.
+
+## Desvios do contrato e limitações
+
+- Nenhum desvio intencional nos tópicos ou entity_ids.
+- O modo de falha do sensor depende do comportamento do simulador para publicar `offline` e então `online` em `estufa/sensor/disponibilidade`.
+- A repetição dos alertas de limiar depende de novo cruzamento do limite; o bloqueio de quinze minutos evita disparos próximos quando houver novo cruzamento.
+
+## Validação e itens sem testar
+
+- `check_config` da imagem `home-assistant:stable` rodou numa cópia da pasta, sem erros (2026-11-30, pelo coordenador).
+- Um HA temporário subiu com essa configuração: os YAML carregaram; os únicos avisos foram as entidades MQTT inexistentes e a assinatura de `bot/entrada`, esperados sem broker configurado.
+- Ajustes do coordenador: texto do alerta de umidade (não sugere mais `/ligar bomba`, que é recusado), `/status` com "ligado/desligado", `para` sempre como texto no JSON e `lovelace` sem `mode: yaml` no topo (o painel inicial do HA continua no modo padrão).
+- Não foi possível verificar a integração MQTT em execução, a comunicação com o simulador/broker, o recebimento no WhatsApp, nem o comportamento visual do dashboard dentro do frontend do HA.
+
+## Pedidos para fora da pasta
+
+- Nenhum pedido obrigatório. Para executar o passo a passo, o `.env` da raiz precisa conter as variáveis de broker definidas no contrato, sem adicionar segredos a esta pasta.
+
