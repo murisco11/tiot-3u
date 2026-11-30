@@ -1,0 +1,280 @@
+import json
+import time
+from types import SimpleNamespace
+
+from agente.security import autorizado, confirmar_sim
+from agente.model import ClienteModelo
+from agente.history import estatisticas
+from agente.tools import RegistroFerramentas
+from agente.orchestrator import Orquestrador, FALLBACK
+
+
+class FalsoMQTT:
+    def __init__(self):
+        self.mensagens = []
+
+    def publicar(self, *args, **kwargs):
+        self.mensagens.append((args, kwargs))
+
+
+class FalsoHA:
+    def estado(self, entity):
+        return {"state": "normal" if entity == "select.estufa_modo" else "off", "last_changed": "2026-01-01T00:00:00+00:00"}
+
+    def sensor(self, nome):
+        return {"valor": 23.4, "unidade": "°C", "ts": "agora"}
+
+    def historico(self, nome, horas):
+        return [[{"state": "20", "last_changed": "2026-01-01T00:00:00+00:00"}, {"state": "22", "last_changed": "2026-01-01T01:00:00+00:00"}]]
+
+
+class FakeAudit:
+    def __init__(self):
+        self.items = []
+
+    def registrar(self, evento):
+        self.items.append(evento)
+
+
+class FakeAgenda:
+    def __init__(self):
+        self.jobs = []
+
+    def agendar(self, seconds, callback):
+        self.jobs.append((seconds, callback))
+
+
+class FakeAlert:
+    ativos = []
+
+    def criar(self, args, numero):
+        self.ativos.append({"id": "x", **args})
+        return self.ativos[-1]
+
+    def listar(self):
+        return self.ativos
+
+    def remover(self, ident):
+        return False
+
+
+class FakeGraph:
+    def enviar(self, *args):
+        return "gráfico enviado"
+
+    def resumo(self, *args):
+        return "resumo"
+
+
+class FakeModel:
+    def __init__(self, responses):
+        self.responses = responses
+
+    def chat(self, messages, tools):
+        result = self.responses.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+def setup(tmp_path, model):
+    config = SimpleNamespace(bomba_max_min=10, confirmacao_expira_s=120, agente_max_iteracoes=3, numeros_autorizados=("5584999999999",), ollama_model="hermes3:3b", tz=None)
+    mqtt, ha, agenda, pendencias = FalsoMQTT(), FalsoHA(), FakeAgenda(), {}
+    ferramentas = RegistroFerramentas(config, ha, mqtt, FakeAlert(), agenda, FakeGraph(), pendencias)
+    audit = FakeAudit()
+    agent = Orquestrador(config, ha, model, ferramentas, mqtt, audit)
+    return agent, mqtt, ferramentas, audit, agenda, pendencias
+
+
+def test_numero_nao_autorizado_e_comando_ignorados():
+    agent, mqtt, ferramentas, audit, _, _ = setup(None, FakeModel([]))
+    agent.processar({"de": "5555000000000", "texto": "oi"})
+    agent.processar({"de": "5584999999999", "texto": "/status"})
+    assert [x["origem"] for x in audit.items] == ["ignorado", "ignorado"]
+    assert not mqtt.mensagens
+
+
+def test_nonodigito_e_sim():
+    assert autorizado("558499999999", ["5584999999999"])
+    assert confirmar_sim("  S.i.m! ")
+    assert not confirmar_sim("sim agora")
+
+
+def test_parser_tool_call_hermes():
+    response = SimpleNamespace(status_code=200)
+    response.raise_for_status = lambda: None
+    response.json = lambda: {"message": {"content": '<tool_call>{"name":"ler_sensor","arguments":{"nome":"temperatura"}}</tool_call>'}}
+    client = SimpleNamespace(post=lambda *a, **k: response)
+    texto, chamadas = ClienteModelo("http://x", "m", client=client).chat([], [])
+    assert texto == ""
+    assert chamadas[0]["function"]["name"] == "ler_sensor"
+
+
+def test_historico_estatistica_e_tendencia():
+    resultado = estatisticas([[{"state": "20", "last_changed": "2026-01-01T00:00:00+00:00"}, {"state": "22", "last_changed": "2026-01-01T01:00:00+00:00"}]], "temperatura")
+    assert resultado["amostras"] == 2
+    assert resultado["tendencia"] == "subindo"
+
+
+def test_validacao_ferramenta_enum_e_faixa(tmp_path):
+    _, _, ferramentas, _, _, _ = setup(tmp_path, FakeModel([]))
+    assert ferramentas.validar("nao_existe", {})
+    assert ferramentas.validar("mudar_modo", {"modo": "inverno"})
+    assert ferramentas.validar("consultar_historico", {"sensor": "temperatura", "horas": 49})
+
+
+def test_bomba_limite_e_luz_modo_noite(tmp_path):
+    agent, mqtt, ferramentas, _, _, _ = setup(tmp_path, FakeModel([]))
+    assert "excede" in ferramentas.executar("controlar_dispositivo", {"nome": "bomba", "acao": "ligar", "minutos": 11}, "5584999999999")["motivo"]
+    ferramenta = ferramentas
+    ferramenta.ha.estado = lambda entity: {"state": "noite"}
+    assert "modo noite" in ferramenta.executar("controlar_dispositivo", {"nome": "luz", "acao": "ligar"}, "x")["motivo"]
+    assert not mqtt.mensagens
+
+
+def test_confirmacao_sim_executa_e_expiracao():
+    model = FakeModel([("Confirmando.", [])])
+    agent, mqtt, _, audit, agenda, pend = setup(None, model)
+    numero = "5584999999999"
+    pend[numero] = {"nome": "bomba", "acao": "ligar", "minutos": 5, "expira": time.time() + 50}
+    agent.processar({"de": numero, "texto": "S.I.M"})
+    assert mqtt.mensagens[0][0][0] == "estufa/dispositivo/bomba/set"
+    assert audit.items[-1]["origem"] == "confirmacao"
+    assert agenda.jobs
+
+
+def test_confirmacao_cancelada():
+    agent, mqtt, _, _, _, pend = setup(None, FakeModel([("Pronto.", [])]))
+    numero = "5584999999999"
+    pend[numero] = {"nome": "bomba", "acao": "ligar", "minutos": 5, "expira": time.time() + 50}
+    agent.processar({"de": numero, "texto": "não"})
+    assert numero not in pend
+    assert mqtt.mensagens[0][0][1]["texto"] == "Ok, cancelei."
+
+
+def test_fallback_modelo_falha():
+    agent, mqtt, _, _, _, _ = setup(None, FakeModel([RuntimeError("indisponível")]))
+    agent.processar({"de": "5584999999999", "texto": "oi"})
+    assert mqtt.mensagens[-2][0][0] == "agente/modelo/status"
+    assert mqtt.mensagens[-1][0][1]["texto"] == FALLBACK
+
+
+def test_topico_publicado_mapa_fixo():
+    _, mqtt, ferramentas, _, _, _ = setup(None, FakeModel([]))
+    ferramentas.executar("controlar_dispositivo", {"nome": "ventilador", "acao": "ligar"})
+    assert mqtt.mensagens[0][0] == ("estufa/dispositivo/ventilador/set", "ON")
+
+
+def test_bomba_sem_minutos_usa_padrao(tmp_path):
+    _, _, ferramentas, _, _, pendencias = setup(tmp_path, FakeModel([]))
+    resultado = ferramentas.executar("controlar_dispositivo", {"nome": "bomba", "acao": "ligar"}, "5584999999999")
+    assert resultado["permitido"]
+    assert pendencias["5584999999999"]["minutos"] == 5
+
+
+def test_luz_noite_recusada_sem_fallback(tmp_path):
+    model = FakeModel([("", [{"function": {"name": "controlar_dispositivo", "arguments": {"nome": "luz", "acao": "ligar"}}}]), ("", [])])
+    agent, mqtt, ferramentas, _, _, _ = setup(tmp_path, model)
+    ferramentas.ha.estado = lambda entity: {"state": "noite"}
+    agent.processar({"de": "5584999999999", "texto": "liga a luz"})
+    resposta = [x[0][1]["texto"] for x in mqtt.mensagens if x[0][0] == "bot/saida"][-1]
+    assert "modo noite" in resposta
+    assert resposta != FALLBACK
+
+
+def test_ha_indisponivel_produz_resposta(tmp_path):
+    model = FakeModel([("O modo está indisponível, mas posso ajudar.", [])])
+    agent, mqtt, ferramentas, _, _, _ = setup(tmp_path, model)
+    ferramentas.ha.estado = lambda entity: (_ for _ in ()).throw(RuntimeError("offline"))
+    agent.processar({"de": "5584999999999", "texto": "oi"})
+    assert any(x[0][0] == "bot/saida" for x in mqtt.mensagens)
+
+
+def test_entendido_resume_chamada(tmp_path):
+    model = FakeModel([("Pronto.", [{"function": {"name": "controlar_dispositivo", "arguments": {"nome": "ventilador", "acao": "ligar"}}}])])
+    agent, _, _, audit, _, _ = setup(tmp_path, model)
+    agent.processar({"de": "5584999999999", "texto": "liga o ventilador"})
+    assert audit.items[-1]["entendido"] == "controlar_dispositivo(nome=ventilador, acao=ligar)"
+    assert "duracao_ms" in audit.items[-1]
+
+
+def test_criar_alerta_com_acao_monta_dispositivo_e_comando(tmp_path):
+    _, _, ferramentas, _, _, _ = setup(tmp_path, FakeModel([]))
+    resultado = ferramentas.executar("criar_alerta", {"sensor": "temperatura", "condicao": "acima", "valor": 28, "acao": "ligar_ventilador"}, "5584999999999")
+    assert resultado["permitido"]
+    assert json.loads(resultado["resultado"])["acao"] == {"dispositivo": "ventilador", "acao": "ligar"}
+
+
+def test_bomba_sem_minutos_pede_confirmacao_com_padrao(tmp_path):
+    model = FakeModel([("", [{"function": {"name": "controlar_dispositivo", "arguments": {"nome": "bomba", "acao": "ligar"}}}])])
+    agent, mqtt, _, _, _, _ = setup(tmp_path, model)
+    agent.processar({"de": "5584999999999", "texto": "rega as plantas"})
+    resposta = [x[0][1]["texto"] for x in mqtt.mensagens if x[0][0] == "bot/saida"][-1]
+    assert resposta == "Confirma ligar a bomba por 5 min? Responda SIM"
+    assert not any(x[0][0] == "estufa/dispositivo/bomba/set" for x in mqtt.mensagens)
+
+
+def test_parser_tool_call_malformado_nao_lanca():
+    response = SimpleNamespace(status_code=200)
+    response.raise_for_status = lambda: None
+    response.json = lambda: {"message": {"content": '<tool_call>{json quebrado</tool_call>'}}
+    client = SimpleNamespace(post=lambda *a, **k: response)
+    texto, chamadas = ClienteModelo("http://x", "m", client=client).chat([], [])
+    assert texto == ""
+    assert chamadas[0]["function"]["name"] == "__chamada_malformada__"
+
+
+def test_hermes_cru_gera_chatml_e_parseia_chamada():
+    requisicoes = []
+    response = SimpleNamespace()
+    response.raise_for_status = lambda: None
+    response.json = lambda: {"response": 'Vou consultar.<tool_call>{"name":"ler_sensor","arguments":{"nome":"temperatura"}}</tool_call>'}
+    client = SimpleNamespace(post=lambda url, **kwargs: (requisicoes.append((url, kwargs["json"])) or response))
+    mensagens = [
+        {"role": "system", "content": "Instruções do agente"},
+        {"role": "user", "content": "Qual a temperatura?"},
+        {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "ler_sensor", "arguments": {"nome": "temperatura"}}}]},
+        {"role": "tool", "tool_name": "ler_sensor", "content": '{"valor":23}'},
+    ]
+    esquema = [{"type": "function", "function": {"name": "ler_sensor", "parameters": {"type": "object"}}}]
+    texto, chamadas = ClienteModelo("http://x", "m", client=client, modo="hermes_cru").chat(mensagens, esquema)
+    url, corpo = requisicoes[0]
+    assert url == "http://x/api/generate"
+    assert corpo["raw"] is True
+    assert corpo["stream"] is False
+    assert corpo["options"] == {"stop": ["<|im_end|>"], "temperature": 0.2}
+    assert "<tools>" in corpo["prompt"] and json.dumps(esquema, ensure_ascii=False) in corpo["prompt"]
+    assert "<|im_start|>user\nQual a temperatura?<|im_end|>" in corpo["prompt"]
+    assert "<|im_start|>assistant\n<tool_call>" in corpo["prompt"]
+    assert '<tool_response>{"name": "ler_sensor", "content": {"valor": 23}}</tool_response>' in corpo["prompt"]
+    assert corpo["prompt"].endswith("<|im_start|>assistant\n")
+    assert texto == "Vou consultar."
+    assert chamadas[0]["function"]["name"] == "ler_sensor"
+
+
+def test_think_so_e_enviado_quando_configurado():
+    corpos = []
+    response = SimpleNamespace()
+    response.raise_for_status = lambda: None
+    response.json = lambda: {"message": {"content": "ok"}}
+    client = SimpleNamespace(post=lambda url, **kwargs: (corpos.append(kwargs["json"]) or response))
+    ClienteModelo("http://x", "m", client=client).chat([], [])
+    ClienteModelo("http://x", "m", client=client, think=False).chat([], [])
+    assert "think" not in corpos[0]
+    assert corpos[1]["think"] is False
+
+
+def test_parser_aceita_json_sem_tags():
+    response = SimpleNamespace(status_code=200)
+    response.raise_for_status = lambda: None
+    response.json = lambda: {"message": {"content": 'Vou ver. {"name": "ler_sensor", "arguments": {"nome": "umidade"}}'}}
+    client = SimpleNamespace(post=lambda *a, **k: response)
+    texto, chamadas = ClienteModelo("http://x", "m", client=client).chat([], [])
+    assert texto == "Vou ver."
+    assert chamadas == [{"function": {"name": "ler_sensor", "arguments": {"nome": "umidade"}}}]
+
+
+def test_argumento_inventado_e_descartado(tmp_path):
+    _, mqtt, ferramentas, _, _, _ = setup(tmp_path, FakeModel([]))
+    resultado = ferramentas.executar("ler_sensor", {"nome": "umidade", "sensor": "umidade"}, "5584999999999")
+    assert resultado["permitido"]

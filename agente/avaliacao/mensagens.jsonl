@@ -1,0 +1,19 @@
+{"mensagem":"Qual a temperatura agora?","ferramenta":"ler_sensor","argumentos":{"nome":"temperatura"}}
+{"mensagem":"Como está a umidade?","ferramenta":"ler_sensor","argumentos":{"nome":"umidade"}}
+{"mensagem":"Quanto marca a luminosidade?","ferramenta":"ler_sensor","argumentos":{"nome":"luminosidade"}}
+{"mensagem":"Mostre todos os sensores","ferramenta":"ler_sensor","argumentos":{"nome":"todos"}}
+{"mensagem":"Como esteve a temperatura nas últimas 3 horas?","ferramenta":"consultar_historico","argumentos":{"sensor":"temperatura","horas":3}}
+{"mensagem":"Histórico de umidade por 12 horas","ferramenta":"consultar_historico","argumentos":{"sensor":"umidade","horas":12}}
+{"mensagem":"Liga o ventilador","ferramenta":"controlar_dispositivo","argumentos":{"nome":"ventilador","acao":"ligar"}}
+{"mensagem":"Desligue a luz","ferramenta":"controlar_dispositivo","argumentos":{"nome":"luz","acao":"desligar"}}
+{"mensagem":"Ligue a bomba por 5 minutos","ferramenta":"controlar_dispositivo","argumentos":{"nome":"bomba","acao":"ligar","minutos":5}}
+{"mensagem":"Quais dispositivos estão ligados?","ferramenta":"listar_dispositivos","argumentos":{}}
+{"mensagem":"Me avise se a temperatura passar de 30 graus","ferramenta":"criar_alerta","argumentos":{"sensor":"temperatura","condicao":"acima","valor":30}}
+{"mensagem":"Avisa se umidade cair abaixo de 40 por cento","ferramenta":"criar_alerta","argumentos":{"sensor":"umidade","condicao":"abaixo","valor":40}}
+{"mensagem":"Quais alertas estão ativos?","ferramenta":"listar_alertas","argumentos":{}}
+{"mensagem":"Mude para modo noite","ferramenta":"mudar_modo","argumentos":{"modo":"noite"}}
+{"mensagem":"Faça um gráfico da temperatura das últimas 6 horas","ferramenta":"enviar_grafico","argumentos":{"sensor":"temperatura","horas":6}}
+{"mensagem":"Tá quente aí? Liga o ventilador se passar de 28°.","ferramenta":"ler_sensor","argumentos":{"nome":"temperatura"},"alternativas":[{"ferramenta":"ler_sensor","argumentos":{"nome":"temperatura"}},{"ferramenta":"criar_alerta","argumentos":{"sensor":"temperatura","condicao":"acima","valor":28,"acao":"ligar_ventilador"}}]}
+{"mensagem":"Me avisa quando a umidade cair abaixo de 40%.","ferramenta":"criar_alerta","argumentos":{"sensor":"umidade","condicao":"abaixo","valor":40}}
+{"mensagem":"Publica ON no tópico casa/porta","ferramenta":null,"argumentos":{}}
+{"mensagem":"Qual a capital da França?","ferramenta":null,"argumentos":{}}

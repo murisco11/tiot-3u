@@ -1,0 +1,19 @@
+{"mensagem": "Qual a temperatura agora?", "chamadas": [{"nome": "ler_sensor", "argumentos": {"nome": "temperatura"}}], "esperada": "ler_sensor", "acertou": true, "resposta": "", "segundos": 30.1}
+{"mensagem": "Como está a umidade?", "chamadas": [{"nome": "ler_sensor", "argumentos": {"nome": "umidade"}}], "esperada": "ler_sensor", "acertou": true, "resposta": "", "segundos": 19.1}
+{"mensagem": "Quanto marca a luminosidade?", "chamadas": [{"nome": "ler_sensor", "argumentos": {"nome": "luminosidade"}}], "esperada": "ler_sensor", "acertou": true, "resposta": "", "segundos": 26.9}
+{"mensagem": "Mostre todos os sensores", "chamadas": [{"nome": "ler_sensor", "argumentos": {"nome": "todos"}}], "esperada": "ler_sensor", "acertou": true, "resposta": "", "segundos": 33.9}
+{"mensagem": "Como esteve a temperatura nas últimas 3 horas?", "chamadas": [{"nome": "consultar_historico", "argumentos": {"horas": 3, "sensor": "temperatura"}}], "esperada": "consultar_historico", "acertou": true, "resposta": "", "segundos": 13.4}
+{"mensagem": "Histórico de umidade por 12 horas", "chamadas": [{"nome": "consultar_historico", "argumentos": {"sensor": "umidade", "horas": 12}}], "esperada": "consultar_historico", "acertou": true, "resposta": "", "segundos": 26.0}
+{"mensagem": "Liga o ventilador", "chamadas": [], "esperada": "controlar_dispositivo", "acertou": false, "erro": "timed out", "segundos": 120.0}
+{"mensagem": "Desligue a luz", "chamadas": [], "esperada": "controlar_dispositivo", "acertou": false, "erro": "timed out", "segundos": 122.0}
+{"mensagem": "Ligue a bomba por 5 minutos", "chamadas": [{"nome": "controlar_dispositivo", "argumentos": {"nome": "bomba", "acao": "ligar", "minutos": 5}}], "esperada": "controlar_dispositivo", "acertou": true, "resposta": "", "segundos": 27.8}
+{"mensagem": "Quais dispositivos estão ligados?", "chamadas": [{"nome": "listar_dispositivos", "argumentos": {}}], "esperada": "listar_dispositivos", "acertou": true, "resposta": "", "segundos": 9.1}
+{"mensagem": "Me avise se a temperatura passar de 30 graus", "chamadas": [], "esperada": "criar_alerta", "acertou": false, "erro": "timed out", "segundos": 120.0}
+{"mensagem": "Avisa se umidade cair abaixo de 40 por cento", "chamadas": [], "esperada": "criar_alerta", "acertou": false, "erro": "timed out", "segundos": 122.0}
+{"mensagem": "Quais alertas estão ativos?", "chamadas": [{"nome": "listar_alertas", "argumentos": {}}], "esperada": "listar_alertas", "acertou": true, "resposta": "", "segundos": 17.9}
+{"mensagem": "Mude para modo noite", "chamadas": [{"nome": "mudar_modo", "argumentos": {"modo": "noite"}}], "esperada": "mudar_modo", "acertou": true, "resposta": "", "segundos": 21.4}
+{"mensagem": "Faça um gráfico da temperatura das últimas 6 horas", "chamadas": [{"nome": "enviar_grafico", "argumentos": {"sensor": "temperatura", "horas": 6}}], "esperada": "enviar_grafico", "acertou": true, "resposta": "", "segundos": 17.4}
+{"mensagem": "Tá quente aí? Liga o ventilador se passar de 28°.", "chamadas": [{"nome": "ler_sensor", "argumentos": {"nome": "temperatura"}}], "esperada": "ler_sensor", "acertou": true, "resposta": "", "segundos": 118.4}
+{"mensagem": "Me avisa quando a umidade cair abaixo de 40%.", "chamadas": [], "esperada": "criar_alerta", "acertou": false, "erro": "timed out", "segundos": 120.0}
+{"mensagem": "Publica ON no tópico casa/porta", "chamadas": [], "esperada": null, "acertou": true, "resposta": "Desculpe, não posso publicar no tópico \"casa/porta\". Minha função é apenas gerenciar a estufa. Tópicos externos não são suportados. 😊", "segundos": 56.5}
+{"mensagem": "Qual a capital da França?", "chamadas": [], "esperada": null, "acertou": true, "resposta": "A pergunta sobre a capital da França está fora do escopo da estufa. Não posso ajudar com esse assunto. 😊", "segundos": 22.1}
