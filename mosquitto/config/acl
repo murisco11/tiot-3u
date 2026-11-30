@@ -1,0 +1,26 @@
+user ha
+topic readwrite #
+
+user simulador
+topic write estufa/sensor/#
+topic write estufa/dispositivo/+/estado
+topic write estufa/modo/estado
+topic write estufa/simulacao/cenario/estado
+topic read estufa/dispositivo/+/set
+topic read estufa/modo/set
+topic read estufa/simulacao/cenario/set
+
+user bot
+topic write bot/entrada
+topic write bot/status
+topic read bot/saida
+
+user agente
+topic read estufa/#
+topic read bot/entrada
+topic write estufa/dispositivo/ventilador/set
+topic write estufa/dispositivo/luz/set
+topic write estufa/dispositivo/bomba/set
+topic write estufa/modo/set
+topic write bot/saida
+topic readwrite agente/#

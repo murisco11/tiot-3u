@@ -1,0 +1,5 @@
+* text=auto
+*.sh text eol=lf
+mosquitto/config/* text eol=lf
+*.png binary
+*.svg text

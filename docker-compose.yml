@@ -1,0 +1,95 @@
+name: estufa
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    entrypoint: ["sh", "/iniciar.sh"]
+    ports:
+      - "1883:1883"
+    environment:
+      MQTT_PASS_HA: ${MQTT_PASS_HA:?defina MQTT_PASS_HA no .env}
+      MQTT_PASS_SIMULADOR: ${MQTT_PASS_SIMULADOR:?defina MQTT_PASS_SIMULADOR no .env}
+      MQTT_PASS_BOT: ${MQTT_PASS_BOT:?defina MQTT_PASS_BOT no .env}
+      MQTT_PASS_AGENTE: ${MQTT_PASS_AGENTE:?defina MQTT_PASS_AGENTE no .env}
+    volumes:
+      - ./mosquitto/iniciar.sh:/iniciar.sh:ro
+      - ./mosquitto/config:/mosquitto/config:ro
+      - mosquitto-dados:/mosquitto/data
+    restart: unless-stopped
+
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    ports:
+      - "8123:8123"
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - ./homeassistant/config:/config
+      - ha-dados:/data
+    depends_on:
+      - mosquitto
+    restart: unless-stopped
+
+  simulador:
+    build: ./simulador
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_USER: simulador
+      MQTT_PASS: ${MQTT_PASS_SIMULADOR}
+      SIM_INTERVALO_S: ${SIM_INTERVALO_S:-5}
+      SIM_ACELERACAO: ${SIM_ACELERACAO:-1}
+    depends_on:
+      - mosquitto
+    restart: unless-stopped
+
+  agente:
+    build: ./agente
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_USER: agente
+      MQTT_PASS: ${MQTT_PASS_AGENTE}
+      HA_URL: ${HA_URL:-http://homeassistant:8123}
+      HA_TOKEN: ${HA_TOKEN:-}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-hermes3:3b}
+      OLLAMA_TIMEOUT_S: ${OLLAMA_TIMEOUT_S:-60}
+      NUMEROS_AUTORIZADOS: ${NUMEROS_AUTORIZADOS:?defina NUMEROS_AUTORIZADOS no .env}
+      BOMBA_MAX_MIN: ${BOMBA_MAX_MIN:-10}
+      CONFIRMACAO_EXPIRA_S: ${CONFIRMACAO_EXPIRA_S:-120}
+      AGENTE_MAX_ITERACOES: ${AGENTE_MAX_ITERACOES:-4}
+      RESUMO_HORA: ${RESUMO_HORA:-18:00}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./agente/dados:/app/dados
+    depends_on:
+      - mosquitto
+      - homeassistant
+    restart: unless-stopped
+
+  bot:
+    build: ./bot
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_USER: bot
+      MQTT_PASS: ${MQTT_PASS_BOT}
+      WHATSAPP_MODO: ${WHATSAPP_MODO:-self}
+      NUMEROS_AUTORIZADOS: ${NUMEROS_AUTORIZADOS:?defina NUMEROS_AUTORIZADOS no .env}
+      LIMITE_MSG_POR_MINUTO: ${LIMITE_MSG_POR_MINUTO:-6}
+    shm_size: 1gb
+    volumes:
+      - bot-sessao:/app/.wwebjs_auth
+    depends_on:
+      - mosquitto
+    restart: unless-stopped
+
+volumes:
+  mosquitto-dados:
+  ha-dados:
+  bot-sessao:
