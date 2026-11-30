@@ -222,6 +222,8 @@ Todas ficam no `.env` da raiz (fora do git). O `.env.example` traz a lista com v
 | `OLLAMA_URL` | agente | `http://host.docker.internal:11434` |
 | `OLLAMA_MODEL` | agente | `hermes3:3b` |
 | `OLLAMA_TIMEOUT_S` | agente | `60` |
+| `OLLAMA_MODO` | agente | `chat` (`/api/chat` com `tools`) ou `hermes_cru` (prompt Hermes montado à mão no `/api/generate`) |
+| `OLLAMA_THINK` | agente | vazio (não envia); `false` desliga o raciocínio de modelos como o Qwen3 |
 | `NUMEROS_AUTORIZADOS` | bot, agente | só dígitos com DDI e DDD, separados por vírgula |
 | `WHATSAPP_MODO` | bot | `self` (conversa consigo mesmo) ou `contatos` |
 | `LIMITE_MSG_POR_MINUTO` | bot | `6` |
