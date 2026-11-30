@@ -27,7 +27,7 @@ Na raiz: `docker-compose.yml`, `.env.example` e este arquivo.
 
 - Escreva só dentro da pasta do seu componente. Não altere arquivos da raiz nem de outras pastas. Se precisar de algo fora dela, anote no `NOTAS.md` da sua pasta, na seção "Pedidos para fora da pasta".
 - Código sem comentários: nada de `#`, `//` ou `/* */` explicando o código. Só diretivas de ferramenta (`# noqa`, `// eslint-disable-next-line`). Explicações vão no `NOTAS.md`.
-- Não rode comandos de git que alterem o repositório (commit, add, branch, stash, checkout). Quem versiona é o coordenador.
+- Não rode comandos de git que alterem o repositório (commit, add, branch, stash, checkout). O versionamento é feito à parte.
 - Nenhum segredo no código ou em arquivo versionado: tudo por variável de ambiente (seção 11).
 - Texto que o usuário lê (WhatsApp, dashboard) em português do Brasil.
 - Lógica que não depende de rede tem teste automatizado. Rode os testes e informe o resultado real; se não conseguiu rodar algo, diga o quê e por quê.

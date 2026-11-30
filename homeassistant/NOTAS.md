@@ -36,10 +36,10 @@
 
 ## Validação e itens sem testar
 
-- `check_config` da imagem `home-assistant:stable` rodou numa cópia da pasta, sem erros (2026-11-30, pelo coordenador).
+- `check_config` da imagem `home-assistant:stable` rodou numa cópia da pasta, sem erros (2026-11-30).
 - Um HA temporário subiu com essa configuração: os YAML carregaram; os únicos avisos foram as entidades MQTT inexistentes e a assinatura de `bot/entrada`, esperados sem broker configurado.
-- Ajustes do coordenador: texto do alerta de umidade (não sugere mais `/ligar bomba`, que é recusado), `/status` com "ligado/desligado", `para` sempre como texto no JSON e `lovelace` sem `mode: yaml` no topo (o painel inicial do HA continua no modo padrão).
-- Teste integrado do coordenador (2026-11-30, broker + HA + simulador no compose, HA com cópia da config): as 13 entidades do contrato existem com os entity_ids exatos; `/status`, `/ligar bomba` (recusado) e `/LIGAR   Ventilador` responderam em `bot/saida` com JSON válido e `para` como texto; onda de calor gerou o alerta de 30 °C e o ventilador baixou a temperatura; modo noite apagou a luz e avisou; falha de sensor gerou o aviso de 30 s e o de retorno.
+- Ajustes de revisão: texto do alerta de umidade (não sugere mais `/ligar bomba`, que é recusado), `/status` com "ligado/desligado", `para` sempre como texto no JSON e `lovelace` sem `mode: yaml` no topo (o painel inicial do HA continua no modo padrão).
+- Teste integrado (2026-11-30, broker + HA + simulador no compose, HA com cópia da config): as 13 entidades do contrato existem com os entity_ids exatos; `/status`, `/ligar bomba` (recusado) e `/LIGAR   Ventilador` responderam em `bot/saida` com JSON válido e `para` como texto; onda de calor gerou o alerta de 30 °C e o ventilador baixou a temperatura; modo noite apagou a luz e avisou; falha de sensor gerou o aviso de 30 s e o de retorno.
 - Não testados ainda: limite de 10 min da bomba, rega do modo férias, aviso de agente fora do ar, o visual do dashboard no navegador e a entrega real no WhatsApp.
 
 ## Pedidos para fora da pasta

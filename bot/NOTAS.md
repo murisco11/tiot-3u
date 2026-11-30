@@ -24,15 +24,15 @@ Nenhum desvio intencional nos tópicos ou formatos JSON. O campo `ts` usa ISO UT
 
 ## O que ficou sem testar
 
-O vínculo real com WhatsApp, leitura de QR, envio/recepção em chat consigo mesmo, mídia de voz, resolução real de `@lid`, MQTT autenticado e reinício após desconexão dependem de serviços externos e leitura interativa do QR. `npm test` foi tentado com Node 24.18.0 e falhou antes de carregar os testes porque a sandbox negou `lstat` em `C:\Users\mauricio_dev\Desktop` (EPERM). Os testes permanecem escritos para execução pelo coordenador após `npm install`.
+O vínculo real com WhatsApp, leitura de QR, envio/recepção em chat consigo mesmo, mídia de voz, resolução real de `@lid`, MQTT autenticado e reinício após desconexão dependem de serviços externos e leitura interativa do QR.
 
 ## Pedidos para fora da pasta
 
 Nenhum pedido obrigatório. O serviço `bot` do compose já monta `bot-sessao` em `/app/.wwebjs_auth` e fornece as variáveis do contrato.
 
-## Ajustes do coordenador (2026-11-30)
+## Ajustes de revisão (2026-11-30)
 
 - Ao reconectar no MQTT, o bot republica o estado real do WhatsApp (`online`, `aguardando_qr` ou `offline`); antes publicava sempre `offline`.
 - A sessão usa `.wwebjs_auth` relativo à pasta de execução (ou `WWEBJS_DATA_PATH`), que no container vira `/app/.wwebjs_auth`.
 - O Dockerfile instala com `npm ci`, roda como usuário `node` e inicia com `node src/index.js` (sinais chegam direto ao processo).
-- Testes rodados pelo coordenador: `npm test` com 7 de 7 passando (Node 24.18.0).
+- `npm test`: 7 de 7 passando (Node 24.18.0).

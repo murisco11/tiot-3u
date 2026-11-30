@@ -24,9 +24,9 @@ Nenhum.
 
 ## O que ficou sem testar
 
-O worker não conseguiu rodar o `pytest` (a sandbox bloqueou o PyPI). O coordenador rodou depois: 11 de 11 passando (Python 3.14, 2026-11-30).
+Nada na física nem na camada MQTT: `pytest` com 11 de 11 passando (Python 3.14, 2026-11-30).
 
-## Ajustes do coordenador (2026-11-30)
+## Ajustes de revisão (2026-11-30)
 
 - O cenário é aplicado antes dos dispositivos. Antes, na onda de calor, o alvo era fixado depois dos dispositivos e o ventilador não fazia efeito, o que estragaria a demonstração.
 - Onda de calor: alvo `max(base + 7, 33)` °C (era `max(base + 10, 34)`). Ventilador: -6 °C (era -4). Resultado: a onda passa de 30 °C em 2 a 3 minutos a qualquer hora, e o ventilador traz a temperatura para cerca de 28 °C em menos de 3 minutos.

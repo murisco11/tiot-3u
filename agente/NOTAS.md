@@ -51,9 +51,9 @@ Conversa de teste depois das correções (2026-11-30): ligar e desligar o ventil
 
 ## Verificação
 
-- `pytest`: 27 passando (2026-11-30, Python 3.14, venv local). Rode com `-p no:cacheprovider --basetemp=<pasta sua>` se a pasta temporária padrão do pytest tiver sido criada pela sandbox de outra ferramenta.
+- `pytest`: 27 passando (2026-11-30, Python 3.14, venv local). Se a pasta temporária padrão do pytest der erro de permissão, rode com `-p no:cacheprovider --basetemp=<pasta sua>`.
 - Avaliação real no Ollama: tabela acima.
-- Teste integrado com broker, HA e simulador: ver o diário do projeto.
+- Teste integrado com broker, HA e simulador: seção "Trava contra resposta inventada" e `homeassistant/NOTAS.md`.
 
 ## Limitações conhecidas
 
