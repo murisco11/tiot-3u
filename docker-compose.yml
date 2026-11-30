@@ -55,7 +55,7 @@ services:
       HA_URL: ${HA_URL:-http://homeassistant:8123}
       HA_TOKEN: ${HA_TOKEN:-}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-hermes3:3b}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       OLLAMA_TIMEOUT_S: ${OLLAMA_TIMEOUT_S:-60}
       OLLAMA_MODO: ${OLLAMA_MODO:-chat}
       OLLAMA_THINK: ${OLLAMA_THINK:-}
