@@ -1,5 +1,6 @@
 #!/bin/sh
 set -e
+umask 077
 
 SENHAS=/mosquitto/data/passwd
 ACL=/mosquitto/data/acl
