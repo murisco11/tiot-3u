@@ -1,12 +1,56 @@
-﻿title: Estufa
+title: Estufa
 views:
   - title: Agora
     path: agora
     icon: mdi:sprout
-    cards:
-      - type: grid
-        columns: 2
-        square: false
+    type: sections
+    max_columns: 2
+    sections:
+      - title: Avisos
+        type: grid
+        cards:
+          - type: conditional
+            conditions:
+              - condition: numeric_state
+                entity: sensor.estufa_temperatura
+                above: 29.9
+            card:
+              type: markdown
+              content: "## 🔥 Calor alto\nTemperatura em **{{ states('sensor.estufa_temperatura') }} °C**. Ligue o ventilador e acompanhe a queda."
+          - type: conditional
+            conditions:
+              - condition: numeric_state
+                entity: sensor.estufa_umidade
+                below: 30.1
+            card:
+              type: markdown
+              content: "## 🏜️ Umidade baixa\nUmidade em **{{ states('sensor.estufa_umidade') }}%**. Verifique a irrigação; a bomba pode ser ligada pelo painel."
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: sensor.estufa_temperatura
+                state: unavailable
+            card:
+              type: markdown
+              content: "## 📡 Sensor sem sinal\nA leitura de temperatura está indisponível. Verifique a simulação e aguarde o aviso de retorno."
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: binary_sensor.estufa_agente_online
+                state: 'off'
+            card:
+              type: markdown
+              content: "## 🤖 Agente offline\nO agente está fora do ar. Use os comandos **/** pelo WhatsApp; os controles locais continuam disponíveis."
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: sensor.estufa_modelo_ia
+                state: Falha
+            card:
+              type: markdown
+              content: "## ⚠️ Modelo de IA indisponível\nO agente está usando o fallback. Os comandos **/** continuam funcionando."
+      - title: Clima
+        type: grid
         cards:
           - type: gauge
             entity: sensor.estufa_temperatura
@@ -26,113 +70,275 @@ views:
               red: 0
               yellow: 30
               green: 40
-      - type: entities
-        title: Ambiente e controles
-        show_header_toggle: false
-        entities:
-          - sensor.estufa_luminosidade
-          - switch.estufa_ventilador
-          - switch.estufa_luz
-          - switch.estufa_bomba
-          - select.estufa_modo
-      - type: picture-elements
-        title: Planta baixa da estufa
-        image: /local/estufa.svg
-        elements:
-          - type: state-icon
-            entity: switch.estufa_ventilador
-            style: {left: 18%, top: 25%}
-          - type: state-icon
-            entity: switch.estufa_luz
-            style: {left: 50%, top: 22%}
-          - type: state-icon
-            entity: switch.estufa_bomba
-            style: {left: 82%, top: 25%}
-          - type: state-label
-            entity: sensor.estufa_temperatura
-            style: {left: 25%, top: 78%}
-          - type: state-label
-            entity: sensor.estufa_umidade
-            style: {left: 75%, top: 78%}
-          - type: state-icon
+          - type: tile
             entity: sensor.estufa_luminosidade
-            style: {left: 50%, top: 88%}
-      - type: entities
-        title: Serviços e alertas
-        entities:
-          - binary_sensor.estufa_agente_online
-          - binary_sensor.estufa_bot_online
-          - sensor.estufa_modelo_ia
-          - sensor.estufa_alertas_ativos
+            name: Luminosidade
+            icon: mdi:white-balance-sunny
+      - title: Controles
+        type: grid
+        cards:
+          - type: tile
+            entity: switch.estufa_ventilador
+            name: Ventilador
+            icon: mdi:fan
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: switch.estufa_luz
+            name: Luz de cultivo
+            icon: mdi:lightbulb-on
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: switch.estufa_bomba
+            name: Bomba
+            icon: mdi:water-pump
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: select.estufa_modo
+            name: Modo da estufa
+            icon: mdi:weather-sunny
+            features:
+              - type: select-options
+                style: buttons
+                options:
+                  - normal
+                  - noite
+                  - ferias
+          - type: markdown
+            content: "💧 A bomba desliga automaticamente após **10 minutos**. 🌙 No modo **noite**, a luz fica apagada."
+      - title: Planta da estufa
+        type: grid
+        cards:
+          - type: picture-elements
+            image: /local/estufa.svg
+            elements:
+              - type: state-icon
+                entity: switch.estufa_ventilador
+                icon: mdi:fan
+                style:
+                  left: 15%
+                  top: 49%
+              - type: state-icon
+                entity: switch.estufa_luz
+                icon: mdi:lightbulb-on
+                style:
+                  left: 50%
+                  top: 21%
+              - type: state-icon
+                entity: switch.estufa_bomba
+                icon: mdi:water-pump
+                style:
+                  left: 85%
+                  top: 57%
+              - type: state-label
+                entity: sensor.estufa_temperatura
+                prefix: '🌡️ '
+                style:
+                  left: 28%
+                  top: 87%
+                  color: var(--primary-text-color)
+                  background: var(--card-background-color)
+                  padding: 4px 8px
+                  border-radius: 12px
+              - type: state-label
+                entity: sensor.estufa_umidade
+                prefix: '💧 '
+                style:
+                  left: 72%
+                  top: 87%
+                  color: var(--primary-text-color)
+                  background: var(--card-background-color)
+                  padding: 4px 8px
+                  border-radius: 12px
+              - type: state-icon
+                entity: sensor.estufa_luminosidade
+                icon: mdi:white-balance-sunny
+                style:
+                  left: 50%
+                  top: 88%
+      - title: Sistema
+        type: grid
+        cards:
+          - type: tile
+            entity: binary_sensor.estufa_agente_online
+            name: Agente
+          - type: tile
+            entity: binary_sensor.estufa_bot_online
+            name: Bot do WhatsApp
+          - type: tile
+            entity: sensor.estufa_modelo_ia
+            name: Modelo de IA
+          - type: tile
+            entity: sensor.estufa_alertas_ativos
+            name: Alertas ativos
 
   - title: Histórico
     path: historico
     icon: mdi:chart-timeline-variant
-    cards:
-      - type: history-graph
-        title: Temperatura e umidade · últimas 6 horas
-        hours_to_show: 6
-        entities:
-          - sensor.estufa_temperatura
-          - sensor.estufa_umidade
-      - type: history-graph
-        title: Temperatura e umidade · últimas 24 horas
-        hours_to_show: 24
-        entities:
-          - sensor.estufa_temperatura
-          - sensor.estufa_umidade
-      - type: statistics-graph
-        title: Estatísticas dos últimos 7 dias
-        period: day
-        days_to_show: 7
-        stat_types: [min, mean, max]
-        entities:
-          - sensor.estufa_temperatura
-          - sensor.estufa_umidade
+    type: sections
+    max_columns: 2
+    sections:
+      - title: Últimas 6 horas
+        type: grid
+        cards:
+          - type: history-graph
+            title: Temperatura · 6 h
+            hours_to_show: 6
+            entities:
+              - sensor.estufa_temperatura
+          - type: history-graph
+            title: Umidade · 6 h
+            hours_to_show: 6
+            entities:
+              - sensor.estufa_umidade
+      - title: Últimas 24 horas
+        type: grid
+        cards:
+          - type: history-graph
+            title: Temperatura e umidade · 24 h
+            hours_to_show: 24
+            entities:
+              - sensor.estufa_temperatura
+              - sensor.estufa_umidade
+      - title: Estatísticas · 7 dias
+        type: grid
+        cards:
+          - type: statistics-graph
+            title: Mínimo, média e máximo por dia
+            period: day
+            days_to_show: 7
+            stat_types:
+              - min
+              - mean
+              - max
+            entities:
+              - sensor.estufa_temperatura
+              - sensor.estufa_umidade
+      - title: Atividade dos controles
+        type: grid
+        cards:
+          - type: logbook
+            title: Dispositivos e modo · 24 h
+            hours_to_show: 24
+            entities:
+              - switch.estufa_ventilador
+              - switch.estufa_luz
+              - switch.estufa_bomba
+              - select.estufa_modo
 
   - title: Agente IA
     path: agente-ia
     icon: mdi:robot
-    cards:
-      - type: entities
-        title: Estado do agente
-        entities:
-          - binary_sensor.estufa_agente_online
-          - sensor.estufa_modelo_ia
-          - sensor.estufa_ultima_acao_agente
-          - sensor.estufa_alertas_ativos
-      - type: markdown
-        title: Último registro de auditoria
-        content: >-
-          **Resumo:** {{ states('sensor.estufa_ultima_acao_agente') }}
+    type: sections
+    max_columns: 2
+    sections:
+      - title: Última ação
+        type: grid
+        cards:
+          - type: markdown
+            content: >-
+              {% set a = 'sensor.estufa_ultima_acao_agente' %}
+              {% set ferramentas = state_attr(a, 'ferramentas') or [] %}
+              {% set numero = state_attr(a, 'de') | default('', true) | string %}
+              {% if numero %}
+                {% set mascarado = '••••' ~ numero[-4:] %}
+              {% else %}
+                {% set mascarado = 'Não informado' %}
+              {% endif %}
+              ## Registro recente
 
-          **Dados completos:** `{{ state_attr('sensor.estufa_ultima_acao_agente', 'entendido') or state_attr('sensor.estufa_ultima_acao_agente', 'resposta') or 'Sem dados' }}`
-      - type: logbook
-        title: Atividade da estufa · últimas 24 horas
-        hours_to_show: 24
-        entities:
-          - sensor.estufa_temperatura
-          - sensor.estufa_umidade
-          - sensor.estufa_luminosidade
-          - switch.estufa_ventilador
-          - switch.estufa_luz
-          - switch.estufa_bomba
-          - select.estufa_modo
-          - binary_sensor.estufa_agente_online
-          - binary_sensor.estufa_bot_online
+              **Horário:** {{ state_attr(a, 'ts') | default('Não informado', true) }}  
+              **Quem pediu:** {{ mascarado }}  
+              **Mensagem:** {{ state_attr(a, 'mensagem') | default('Não informada', true) }}  
+              **Entendido:** {{ state_attr(a, 'entendido') | default('Não informado', true) }}
+
+              **Ferramentas:**
+              {% if ferramentas %}
+                {% for f in ferramentas %}
+              - {% if f.get('permitido', false) %}✅{% else %}⛔{% endif %} `{{ f.get('nome', 'ferramenta') }}`{% if f.get('motivo') %} — {{ f.get('motivo') }}{% endif %}
+                {% endfor %}
+              {% else %}
+              - Nenhuma ferramenta registrada.
+              {% endif %}
+
+              **Resposta:** {{ state_attr(a, 'resposta') | default('Não informada', true) }}  
+              **Duração:** {{ state_attr(a, 'duracao_ms') | default('Não informada', true) }}{% if state_attr(a, 'duracao_ms') is not none %} ms{% endif %}
+      - title: Alertas do usuário
+        type: grid
+        cards:
+          - type: markdown
+            content: >-
+              {% set alertas = state_attr('sensor.estufa_alertas_ativos', 'ativos') or [] %}
+              {% if alertas %}
+              {% for alerta in alertas %}
+              - **{{ alerta.get('sensor', 'Sensor') | title }}**: {{ alerta.get('condicao', 'condição') }} {{ alerta.get('valor', '—') }}{% if alerta.get('sensor') == 'umidade' %}%{% else %} °C{% endif %}; ação: {% if alerta.get('acao') %}{{ alerta.get('acao').get('acao', '—') }} {{ alerta.get('acao').get('dispositivo', '') }}{% else %}nenhuma{% endif %}.
+              {% endfor %}
+              {% else %}
+              **Nenhum alerta ativo.**
+              {% endif %}
+      - title: Camadas de segurança
+        type: grid
+        cards:
+          - type: markdown
+            content: >-
+              1. **Números autorizados:** o bot filtra e o agente confere novamente.
+              2. **Ações permitidas:** ferramentas e argumentos validados; tópicos fixos; ACL do broker como segunda barreira.
+              3. **Confirmação:** bomba exige resposta **SIM**; outra resposta cancela.
+              4. **Limites:** duração da bomba, desligamento após 10 min, mensagens por minuto e rodadas de ferramenta.
+              5. **Auditoria:** eventos registrados no arquivo e exibidos pelo sensor da última ação.
+              6. **Fallback:** automações e comandos com **/** seguem funcionando sem o agente.
+      - title: Comandos sem IA
+        type: grid
+        cards:
+          - type: markdown
+            content: |
+              | Comando | Efeito |
+              |---|---|
+              | `/status` | Temperatura, umidade, dispositivos e modo |
+              | `/ligar ventilador`, `/ligar luz` | Liga; a luz respeita o modo noite |
+              | `/desligar ventilador`, `/desligar luz`, `/desligar bomba` | Desliga |
+              | `/ligar bomba` | Recusado; use o painel ou agente com confirmação |
+              | `/modo normal`, `/modo noite`, `/modo ferias` | Troca o modo |
+              | `/ajuda` ou outro `/...` | Lista os comandos |
 
   - title: Simulação
     path: simulacao
     icon: mdi:flask
-    cards:
-      - type: entities
-        title: Cenário do simulador
-        entities:
-          - select.estufa_cenario
-      - type: markdown
-        title: Cenários disponíveis
-        content: |
-          - **Normal:** condições estáveis de referência.
-          - **Onda de calor:** temperatura elevada para demonstrar alerta e ventilação.
-          - **Seca:** umidade baixa para demonstrar os alertas e a rega do modo férias.
-          - **Falha do sensor:** interrompe a leitura para demonstrar aviso de indisponibilidade e retorno.
+    type: sections
+    max_columns: 2
+    sections:
+      - title: Cenário ativo
+        type: grid
+        cards:
+          - type: tile
+            entity: select.estufa_cenario
+            name: Cenário do simulador
+            icon: mdi:flask
+            features:
+              - type: select-options
+                style: buttons
+                options:
+                  - normal
+                  - onda_calor
+                  - seca
+                  - falha_sensor
+      - title: O que esperar
+        type: grid
+        cards:
+          - type: markdown
+            content: |
+              - **Normal:** leituras estáveis para referência.
+              - **Onda de calor:** passa de **30 °C em 2 a 3 min** e chega o alerta no WhatsApp. Ligue o ventilador e observe a temperatura cair.
+              - **Seca:** a umidade despenca; acompanhe o alerta e a resposta do modo férias.
+              - **Falha do sensor:** aviso em **30 s** e novo aviso quando a leitura retornar.
+      - title: Leituras ao vivo · 1 hora
+        type: grid
+        cards:
+          - type: history-graph
+            title: Temperatura e umidade · última hora
+            hours_to_show: 1
+            entities:
+              - sensor.estufa_temperatura
+              - sensor.estufa_umidade

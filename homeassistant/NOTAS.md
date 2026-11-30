@@ -46,3 +46,12 @@
 
 - Nenhum pedido obrigatório. Para executar o passo a passo, o `.env` da raiz precisa conter as variáveis de broker definidas no contrato, sem adicionar segredos a esta pasta.
 
+## Dashboard
+
+- **Agora:** visão para acompanhar a estufa ao vivo. A seção Avisos só aparece quando há calor, baixa umidade, sensor sem sinal, agente offline ou falha do modelo. Clima reúne os medidores e luminosidade; Controles permite alternar dispositivos e escolher modo; Planta da estufa sobrepõe estados e leituras ao desenho; Sistema resume agente, bot, modelo e alertas.
+- **Histórico:** compara temperatura nas últimas 6 horas, umidade nas últimas 6 horas e as duas variáveis nas últimas 24 horas. A seção de estatísticas mostra mínimo, média e máximo diários dos últimos 7 dias; Atividade registra mudanças nos dispositivos e modo nas últimas 24 horas.
+- **Agente IA:** apresenta atributos da última auditoria com telefone mascarado, ferramentas autorizadas ou bloqueadas e resposta; lista alertas ativos; explica as seis camadas de segurança e mostra a tabela de comandos sem IA.
+- **Simulação:** permite escolher o cenário e explica o resultado esperado de normal, onda de calor, seca e falha do sensor. O gráfico de uma hora acompanha temperatura e umidade durante a demonstração.
+- **Roteiro de vídeo:** comece em Agora para mostrar os avisos e controles, abra Planta da estufa para relacionar ícones e componentes, use Simulação para acompanhar a onda de calor e o efeito do ventilador, e finalize em Histórico e Agente IA para apresentar evidências e segurança.
+- A planta SVG usa proporção 16:9, cores suaves e elementos de alto contraste; estados dos dispositivos e leituras são apresentados pelo card picture-elements.
+

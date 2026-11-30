@@ -1,11 +1,68 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480">
-<defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#edf8f1"/><stop offset="1" stop-color="#d9eee1"/></linearGradient></defs>
-<rect width="1000" height="480" rx="28" fill="url(#bg)"/>
-<rect x="60" y="54" width="880" height="370" rx="22" fill="#fffdf6" stroke="#73977b" stroke-width="8"/>
-<path d="M90 102h820M90 376h820" stroke="#b2c8b5" stroke-width="5"/>
-<rect x="155" y="165" width="690" height="62" rx="28" fill="#8ac38e"/><rect x="155" y="270" width="690" height="62" rx="28" fill="#77b97e"/>
-<path d="M185 195h630M185 300h630" stroke="#d8edc9" stroke-width="7" stroke-dasharray="4 24"/>
-<g fill="#438a52"><circle cx="250" cy="194" r="15"/><circle cx="330" cy="194" r="15"/><circle cx="410" cy="194" r="15"/><circle cx="490" cy="194" r="15"/><circle cx="570" cy="194" r="15"/><circle cx="650" cy="194" r="15"/><circle cx="730" cy="194" r="15"/><circle cx="250" cy="299" r="15"/><circle cx="330" cy="299" r="15"/><circle cx="410" cy="299" r="15"/><circle cx="490" cy="299" r="15"/><circle cx="570" cy="299" r="15"/><circle cx="650" cy="299" r="15"/><circle cx="730" cy="299" r="15"/></g>
-<text x="500" y="92" text-anchor="middle" font-family="sans-serif" font-size="26" fill="#42634a">ESTUFA · PLANTA BAIXA</text>
-<text x="500" y="405" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#66836b">Canteiros · ventilação · iluminação · irrigação</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" role="img" aria-labelledby="titulo descricao">
+<title id="titulo">Planta da estufa</title>
+<desc id="descricao">Estufa com ventilação, iluminação, canteiros, sensor e irrigação por tubulação.</desc>
+<defs>
+  <linearGradient id="ceu" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#dff3ee"/>
+    <stop offset="1" stop-color="#f7f5e9"/>
+  </linearGradient>
+  <linearGradient id="vidro" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".78"/>
+    <stop offset="1" stop-color="#b9ddd0" stop-opacity=".38"/>
+  </linearGradient>
+  <filter id="sombra" x="-20%" y="-20%" width="140%" height="150%">
+    <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#173b32" flood-opacity=".18"/>
+  </filter>
+</defs>
+<rect width="1200" height="675" rx="34" fill="url(#ceu)"/>
+<circle cx="1040" cy="108" r="47" fill="#f5c95f" opacity=".82"/>
+<path d="M0 478 Q250 438 488 482 T930 470 T1200 476 V675 H0Z" fill="#d9e9ce"/>
+<g filter="url(#sombra)">
+  <path d="M150 225 L600 78 L1050 225 V548 H150Z" fill="url(#vidro)" stroke="#537c70" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M600 80 V548 M150 225 H1050 M210 205 V520 M990 205 V520" fill="none" stroke="#789b8b" stroke-width="10" opacity=".8"/>
+  <path d="M173 233 L600 99 L1027 233" fill="none" stroke="#ffffff" stroke-width="7" opacity=".85"/>
+</g>
+<path d="M182 548 H1018" stroke="#647c58" stroke-width="20" stroke-linecap="round"/>
+<g>
+  <rect x="270" y="353" width="290" height="115" rx="24" fill="#9c704a" stroke="#785438" stroke-width="8"/>
+  <rect x="640" y="353" width="290" height="115" rx="24" fill="#9c704a" stroke="#785438" stroke-width="8"/>
+  <path d="M290 379 H540 M660 379 H910" stroke="#c99b69" stroke-width="8" stroke-linecap="round"/>
+</g>
+<g fill="#4e9662" stroke="#36744d" stroke-width="5">
+  <path d="M325 365 Q300 326 328 302 Q358 327 340 365Z"/><path d="M372 365 Q353 316 387 291 Q411 329 388 365Z"/>
+  <path d="M432 365 Q409 321 442 296 Q470 329 450 365Z"/><path d="M490 365 Q466 328 494 305 Q526 331 508 365Z"/>
+  <path d="M694 365 Q669 326 699 302 Q728 327 710 365Z"/><path d="M746 365 Q728 316 760 291 Q788 329 765 365Z"/>
+  <path d="M815 365 Q790 321 824 296 Q850 329 832 365Z"/><path d="M873 365 Q849 328 879 305 Q908 331 892 365Z"/>
+</g>
+<g stroke="#6398a4" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M980 497 V432 H930 M980 432 V382 H918"/>
+  <path d="M953 497 V468 M980 468 V497 M1007 497 V468"/>
+</g>
+<g transform="translate(191 315)">
+  <circle cx="0" cy="0" r="49" fill="#e8f1ef" stroke="#568090" stroke-width="10"/>
+  <circle cx="0" cy="0" r="8" fill="#568090"/>
+  <path d="M0 -9 Q-8 -42 10 -36 Q25 -30 5 -5 M8 3 Q41 -2 34 16 Q27 31 4 10 M-7 5 Q-34 29 -39 11 Q-42 -5 -9 -7" fill="#6a9eaa"/>
+  <path d="M0 0 L-17 -24 M0 0 L26 7 M0 0 L-18 18" stroke="#527c87" stroke-width="5"/>
+</g>
+<g transform="translate(600 195)">
+  <path d="M-96 -30 H96 L76 12 H-76Z" fill="#526d4c" stroke="#3d563c" stroke-width="7"/>
+  <path d="M-70 14 L-100 78 M-24 14 L-34 78 M24 14 L34 78 M70 14 L100 78" stroke="#f5d875" stroke-width="10" stroke-linecap="round" opacity=".92"/>
+  <path d="M-130 -41 H130" stroke="#789b8b" stroke-width="8" stroke-linecap="round"/>
+</g>
+<g transform="translate(980 382)">
+  <rect x="-31" y="-29" width="62" height="74" rx="13" fill="#e9f2f1" stroke="#568090" stroke-width="8"/>
+  <circle cx="0" cy="-4" r="9" fill="#67a5b3"/>
+  <path d="M-15 23 H15" stroke="#568090" stroke-width="7" stroke-linecap="round"/>
+</g>
+<g transform="translate(1000 516)">
+  <rect x="-46" y="-36" width="92" height="72" rx="16" fill="#dcecef" stroke="#568090" stroke-width="8"/>
+  <path d="M-26 0 H-6 L4 -17 L18 17 L28 0 H38" fill="none" stroke="#568090" stroke-width="7" stroke-linejoin="round"/>
+</g>
+<g font-family="system-ui, sans-serif" fill="#294a40">
+  <text x="600" y="611" text-anchor="middle" font-size="29" font-weight="700" letter-spacing="2">ESTUFA · PLANTA E CONTROLES</text>
+  <text x="196" y="393" text-anchor="middle" font-size="18" font-weight="600">VENTILAÇÃO</text>
+  <text x="600" y="286" text-anchor="middle" font-size="18" font-weight="600">LUZ DE CULTIVO</text>
+  <text x="1000" y="578" text-anchor="middle" font-size="18" font-weight="600">BOMBA</text>
+  <text x="980" y="345" text-anchor="middle" font-size="16" font-weight="600">SENSOR</text>
+</g>
 </svg>
