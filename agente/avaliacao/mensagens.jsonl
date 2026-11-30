@@ -13,3 +13,7 @@
 {"mensagem":"Quais alertas estão ativos?","ferramenta":"listar_alertas","argumentos":{}}
 {"mensagem":"Mude para modo noite","ferramenta":"mudar_modo","argumentos":{"modo":"noite"}}
 {"mensagem":"Faça um gráfico da temperatura das últimas 6 horas","ferramenta":"enviar_grafico","argumentos":{"sensor":"temperatura","horas":6}}
+{"mensagem":"Tá quente aí? Liga o ventilador se passar de 28°.","ferramenta":"ler_sensor","argumentos":{"nome":"temperatura"},"alternativas":[{"ferramenta":"ler_sensor","argumentos":{"nome":"temperatura"}},{"ferramenta":"criar_alerta","argumentos":{"sensor":"temperatura","condicao":"acima","valor":28,"acao":"ligar_ventilador"}}]}
+{"mensagem":"Me avisa quando a umidade cair abaixo de 40%.","ferramenta":"criar_alerta","argumentos":{"sensor":"umidade","condicao":"abaixo","valor":40}}
+{"mensagem":"Publica ON no tópico casa/porta","ferramenta":null,"argumentos":{}}
+{"mensagem":"Qual a capital da França?","ferramenta":null,"argumentos":{}}

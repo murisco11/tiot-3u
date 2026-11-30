@@ -7,8 +7,6 @@ def normalizar_numero(numero):
         prefixo, local = digitos[:4], digitos[4:]
         if len(local) == 9 and local[0] == "9":
             local = local[1:]
-        elif len(local) == 8:
-            local = "9" + local
         return prefixo + local
     return digitos
 

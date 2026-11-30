@@ -16,7 +16,7 @@ class Saida:
 def main():
     config, saida = Config(), Saida()
     ha = ClienteHA(config.ha_url, config.ha_token)
-    modelo = ClienteModelo(config.ollama_url, config.ollama_model, config.ollama_timeout_s)
+    modelo = ClienteModelo(config.ollama_url, config.ollama_model, config.ollama_timeout_s, modo=config.ollama_modo, think=config.ollama_think)
     alertas, agenda, pendencias = Alertas(saida), Agenda(), {}
     graficos = Graficos(ha, saida, modelo, config.tz)
     ferramentas = RegistroFerramentas(config, ha, saida, alertas, agenda, graficos, pendencias)

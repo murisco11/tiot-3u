@@ -1,4 +1,4 @@
-from agente.agente.alerts import Alertas
+﻿from agente.alerts import Alertas
 
 
 class BrokerFalso:
@@ -20,3 +20,16 @@ def test_alerta_dispara_uma_vez_na_borda_e_executa_acao(tmp_path):
     assert len(notificacoes) == 1
     assert acao == [alerta["acao"]]
     assert alertas.ativos == []
+
+
+def test_alerta_verdadeiro_na_criacao_espera_novo_cruzamento(tmp_path):
+    broker = BrokerFalso()
+    alertas = Alertas(broker, str(tmp_path))
+    alertas.avaliar("umidade", 35)
+    registro = alertas.criar({"sensor": "umidade", "condicao": "abaixo", "valor": 40}, "5584999999999")
+    assert registro["ja_verdadeiro"]
+    alertas.avaliar("umidade", 34)
+    assert not [e for e in broker.events if e[0][0] == "bot/saida"]
+    alertas.avaliar("umidade", 41)
+    alertas.avaliar("umidade", 39)
+    assert len([e for e in broker.events if e[0][0] == "bot/saida"]) == 1

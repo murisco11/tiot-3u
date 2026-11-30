@@ -1,12 +1,12 @@
-import json
+﻿import json
 import time
 from types import SimpleNamespace
 
-from agente.agente.security import autorizado, confirmar_sim
-from agente.agente.model import ClienteModelo
-from agente.agente.history import estatisticas
-from agente.agente.tools import RegistroFerramentas
-from agente.agente.orchestrator import Orquestrador, FALLBACK
+from agente.security import autorizado, confirmar_sim
+from agente.model import ClienteModelo
+from agente.history import estatisticas
+from agente.tools import RegistroFerramentas
+from agente.orchestrator import Orquestrador, FALLBACK
 
 
 class FalsoMQTT:
@@ -149,7 +149,7 @@ def test_confirmacao_cancelada():
     pend[numero] = {"nome": "bomba", "acao": "ligar", "minutos": 5, "expira": time.time() + 50}
     agent.processar({"de": numero, "texto": "não"})
     assert numero not in pend
-    assert mqtt.mensagens[0][1]["texto"] == "Ok, cancelei."
+    assert mqtt.mensagens[0][0][1]["texto"] == "Ok, cancelei."
 
 
 def test_fallback_modelo_falha():
@@ -163,3 +163,118 @@ def test_topico_publicado_mapa_fixo():
     _, mqtt, ferramentas, _, _, _ = setup(None, FakeModel([]))
     ferramentas.executar("controlar_dispositivo", {"nome": "ventilador", "acao": "ligar"})
     assert mqtt.mensagens[0][0] == ("estufa/dispositivo/ventilador/set", "ON")
+
+
+def test_bomba_sem_minutos_usa_padrao(tmp_path):
+    _, _, ferramentas, _, _, pendencias = setup(tmp_path, FakeModel([]))
+    resultado = ferramentas.executar("controlar_dispositivo", {"nome": "bomba", "acao": "ligar"}, "5584999999999")
+    assert resultado["permitido"]
+    assert pendencias["5584999999999"]["minutos"] == 5
+
+
+def test_luz_noite_recusada_sem_fallback(tmp_path):
+    model = FakeModel([("", [{"function": {"name": "controlar_dispositivo", "arguments": {"nome": "luz", "acao": "ligar"}}}]), ("", [])])
+    agent, mqtt, ferramentas, _, _, _ = setup(tmp_path, model)
+    ferramentas.ha.estado = lambda entity: {"state": "noite"}
+    agent.processar({"de": "5584999999999", "texto": "liga a luz"})
+    resposta = [x[0][1]["texto"] for x in mqtt.mensagens if x[0][0] == "bot/saida"][-1]
+    assert "modo noite" in resposta
+    assert resposta != FALLBACK
+
+
+def test_ha_indisponivel_produz_resposta(tmp_path):
+    model = FakeModel([("O modo está indisponível, mas posso ajudar.", [])])
+    agent, mqtt, ferramentas, _, _, _ = setup(tmp_path, model)
+    ferramentas.ha.estado = lambda entity: (_ for _ in ()).throw(RuntimeError("offline"))
+    agent.processar({"de": "5584999999999", "texto": "oi"})
+    assert any(x[0][0] == "bot/saida" for x in mqtt.mensagens)
+
+
+def test_entendido_resume_chamada(tmp_path):
+    model = FakeModel([("Pronto.", [{"function": {"name": "controlar_dispositivo", "arguments": {"nome": "ventilador", "acao": "ligar"}}}])])
+    agent, _, _, audit, _, _ = setup(tmp_path, model)
+    agent.processar({"de": "5584999999999", "texto": "liga o ventilador"})
+    assert audit.items[-1]["entendido"] == "controlar_dispositivo(nome=ventilador, acao=ligar)"
+    assert "duracao_ms" in audit.items[-1]
+
+
+def test_criar_alerta_com_acao_monta_dispositivo_e_comando(tmp_path):
+    _, _, ferramentas, _, _, _ = setup(tmp_path, FakeModel([]))
+    resultado = ferramentas.executar("criar_alerta", {"sensor": "temperatura", "condicao": "acima", "valor": 28, "acao": "ligar_ventilador"}, "5584999999999")
+    assert resultado["permitido"]
+    assert json.loads(resultado["resultado"])["acao"] == {"dispositivo": "ventilador", "acao": "ligar"}
+
+
+def test_bomba_sem_minutos_pede_confirmacao_com_padrao(tmp_path):
+    model = FakeModel([("", [{"function": {"name": "controlar_dispositivo", "arguments": {"nome": "bomba", "acao": "ligar"}}}])])
+    agent, mqtt, _, _, _, _ = setup(tmp_path, model)
+    agent.processar({"de": "5584999999999", "texto": "rega as plantas"})
+    resposta = [x[0][1]["texto"] for x in mqtt.mensagens if x[0][0] == "bot/saida"][-1]
+    assert resposta == "Confirma ligar a bomba por 5 min? Responda SIM"
+    assert not any(x[0][0] == "estufa/dispositivo/bomba/set" for x in mqtt.mensagens)
+
+
+def test_parser_tool_call_malformado_nao_lanca():
+    response = SimpleNamespace(status_code=200)
+    response.raise_for_status = lambda: None
+    response.json = lambda: {"message": {"content": '<tool_call>{json quebrado</tool_call>'}}
+    client = SimpleNamespace(post=lambda *a, **k: response)
+    texto, chamadas = ClienteModelo("http://x", "m", client=client).chat([], [])
+    assert texto == ""
+    assert chamadas[0]["function"]["name"] == "__chamada_malformada__"
+
+
+def test_hermes_cru_gera_chatml_e_parseia_chamada():
+    requisicoes = []
+    response = SimpleNamespace()
+    response.raise_for_status = lambda: None
+    response.json = lambda: {"response": 'Vou consultar.<tool_call>{"name":"ler_sensor","arguments":{"nome":"temperatura"}}</tool_call>'}
+    client = SimpleNamespace(post=lambda url, **kwargs: (requisicoes.append((url, kwargs["json"])) or response))
+    mensagens = [
+        {"role": "system", "content": "Instruções do agente"},
+        {"role": "user", "content": "Qual a temperatura?"},
+        {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "ler_sensor", "arguments": {"nome": "temperatura"}}}]},
+        {"role": "tool", "tool_name": "ler_sensor", "content": '{"valor":23}'},
+    ]
+    esquema = [{"type": "function", "function": {"name": "ler_sensor", "parameters": {"type": "object"}}}]
+    texto, chamadas = ClienteModelo("http://x", "m", client=client, modo="hermes_cru").chat(mensagens, esquema)
+    url, corpo = requisicoes[0]
+    assert url == "http://x/api/generate"
+    assert corpo["raw"] is True
+    assert corpo["stream"] is False
+    assert corpo["options"] == {"stop": ["<|im_end|>"], "temperature": 0.2}
+    assert "<tools>" in corpo["prompt"] and json.dumps(esquema, ensure_ascii=False) in corpo["prompt"]
+    assert "<|im_start|>user\nQual a temperatura?<|im_end|>" in corpo["prompt"]
+    assert "<|im_start|>assistant\n<tool_call>" in corpo["prompt"]
+    assert '<tool_response>{"name": "ler_sensor", "content": {"valor": 23}}</tool_response>' in corpo["prompt"]
+    assert corpo["prompt"].endswith("<|im_start|>assistant\n")
+    assert texto == "Vou consultar."
+    assert chamadas[0]["function"]["name"] == "ler_sensor"
+
+
+def test_think_so_e_enviado_quando_configurado():
+    corpos = []
+    response = SimpleNamespace()
+    response.raise_for_status = lambda: None
+    response.json = lambda: {"message": {"content": "ok"}}
+    client = SimpleNamespace(post=lambda url, **kwargs: (corpos.append(kwargs["json"]) or response))
+    ClienteModelo("http://x", "m", client=client).chat([], [])
+    ClienteModelo("http://x", "m", client=client, think=False).chat([], [])
+    assert "think" not in corpos[0]
+    assert corpos[1]["think"] is False
+
+
+def test_parser_aceita_json_sem_tags():
+    response = SimpleNamespace(status_code=200)
+    response.raise_for_status = lambda: None
+    response.json = lambda: {"message": {"content": 'Vou ver. {"name": "ler_sensor", "arguments": {"nome": "umidade"}}'}}
+    client = SimpleNamespace(post=lambda *a, **k: response)
+    texto, chamadas = ClienteModelo("http://x", "m", client=client).chat([], [])
+    assert texto == "Vou ver."
+    assert chamadas == [{"function": {"name": "ler_sensor", "arguments": {"nome": "umidade"}}}]
+
+
+def test_argumento_inventado_e_descartado(tmp_path):
+    _, mqtt, ferramentas, _, _, _ = setup(tmp_path, FakeModel([]))
+    resultado = ferramentas.executar("ler_sensor", {"nome": "umidade", "sensor": "umidade"}, "5584999999999")
+    assert resultado["permitido"]

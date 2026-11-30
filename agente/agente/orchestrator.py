@@ -3,9 +3,10 @@ import time
 from datetime import datetime
 
 from .security import autorizado, confirmar_sim
+from .tools import TOPICOS_COMANDO
 
 
-SYSTEM = "Você é o assistente da estufa. Use ferramentas para qualquer dado e nunca invente números. Responda curto para WhatsApp, recuse assuntos fora da estufa e explique recusas de segurança. Para pedidos condicionais, leia o sensor e aja ou crie um alerta com ação."
+SYSTEM = "Você é o assistente de uma estufa e conversa pelo WhatsApp, sempre em português do Brasil. Use as ferramentas para qualquer dado e nunca invente números. Responda em até 3 frases curtas. Recuse educadamente assuntos fora da estufa e pedidos que nenhuma ferramenta atende, e explique as recusas de segurança. Para pedidos condicionais ('liga o ventilador se passar de 28'), leia o sensor: se a condição já vale, faça a ação; senão, crie um alerta com a ação."
 FALLBACK = "Não consegui consultar o assistente agora. Comandos: /status, /ligar ventilador, /ligar luz, /desligar ventilador, /desligar luz, /desligar bomba, /modo normal, /modo noite, /modo ferias, /ajuda."
 
 
@@ -43,8 +44,8 @@ class Orquestrador:
         pendente = self.pendencias.get(numero)
         if pendente:
             if time.time() <= pendente["expira"] and confirmar_sim(texto):
-                self.mqtt.publicar(f"estufa/dispositivo/{pendente['nome']}/set", "ON")
-                self.ferramentas.agenda.agendar(pendente["minutos"] * 60, lambda: self.mqtt.publicar("estufa/dispositivo/bomba/set", "OFF"))
+                self.mqtt.publicar(TOPICOS_COMANDO["bomba"], "ON")
+                self.ferramentas.agenda.agendar(pendente["minutos"] * 60, lambda: self.mqtt.publicar(TOPICOS_COMANDO["bomba"], "OFF"))
                 resposta = f"Bomba ligada por {pendente['minutos']} min."
                 auditoria["origem"] = "confirmacao"
                 auditoria["ferramentas"].append({"nome": "controlar_dispositivo", "args": pendente, "permitido": True, "resultado": "executado"})
@@ -55,9 +56,19 @@ class Orquestrador:
                 return
             del self.pendencias[numero]
             if time.time() <= pendente["expira"]:
-                self.responder("Ok, cancelei.", numero)
+                resposta = "Ok, cancelei."
+                auditoria["origem"] = "confirmacao"
+                auditoria["resposta"] = resposta
+                auditoria["entendido"] = "conversa sem ação"
+                auditoria["duracao_ms"] = int((time.monotonic() - inicio) * 1000)
+                self.responder(resposta, numero)
+                self.auditoria.registrar(auditoria)
+                return
         now = datetime.now(self.config.tz)
-        modo = self.ha.estado("select.estufa_modo")["state"]
+        try:
+            modo = self.ha.estado("select.estufa_modo")["state"]
+        except Exception:
+            modo = "desconhecido"
         hist = self.historicos.setdefault(numero, [])
         cutoff = time.time() - 1800
         hist[:] = [x for x in hist if x[0] >= cutoff][-6:]
@@ -82,14 +93,18 @@ class Orquestrador:
                             args = None
                     saida = self.ferramentas.executar(nome, args, numero)
                     calls_auditoria.append({"nome": nome, "args": args, **saida})
-                    messages.append({"role": "tool", "content": json.dumps(saida, ensure_ascii=False)})
+                    messages.append({"role": "tool", "tool_name": nome, "content": json.dumps(saida, ensure_ascii=False)})
                     if saida.get("resultado") == "aguardando confirmação":
-                        resposta = f"Confirma ligar a bomba por {args['minutos']} min? Responda SIM"
+                        resposta = f"Confirma ligar a bomba por {self.pendencias[numero]['minutos']} min? Responda SIM"
                         break
                 if resposta.startswith("Confirma ligar a bomba"):
                     break
-            if not resposta or not resposta.strip() or (calls_auditoria and all(not x["permitido"] for x in calls_auditoria)):
-                falha = True
+            if not resposta or not resposta.strip():
+                recusas = [x.get("motivo") for x in calls_auditoria if not x.get("permitido") and x.get("motivo")]
+                if recusas:
+                    resposta = "Não posso fazer isso: " + "; ".join(dict.fromkeys(recusas))
+                else:
+                    falha = True
         except Exception:
             falha = True
         if falha:
@@ -99,5 +114,6 @@ class Orquestrador:
             self.mqtt.publicar("agente/modelo/status", "ok", True)
         self.responder(resposta, numero)
         hist.append((time.time(), texto, resposta))
-        auditoria.update({"entendido": texto, "ferramentas": calls_auditoria, "resposta": resposta, "duracao_ms": int((time.monotonic() - inicio) * 1000)})
+        entendidos = [f"{x['nome']}({', '.join(f'{k}={v}' for k, v in (x.get('args') or {}).items())})" for x in calls_auditoria if x.get("nome")]
+        auditoria.update({"entendido": "; ".join(entendidos) or "conversa sem ação", "ferramentas": calls_auditoria, "resposta": resposta, "duracao_ms": int((time.monotonic() - inicio) * 1000)})
         self.auditoria.registrar(auditoria)
