@@ -37,9 +37,21 @@ Ajustes que subiram os acertos: descrições das ferramentas com exemplos de qua
 - Alertas têm trava entre o callback MQTT e as ferramentas; se a condição já vale na criação, o alerta espera o próximo cruzamento e o modelo é avisado.
 - Resumo diário em `RESUMO_HORA`: números calculados no código desde 00:00, 3 a 4 frases do modelo (sem ferramentas) e gráfico em dois painéis; se o modelo falhar, vai só o texto com os números.
 
+## Trava contra resposta inventada (achado do teste integrado)
+
+No teste com a pilha completa (broker, HA, simulador, agente e Ollama), o `qwen2.5:3b` acertava as ferramentas em mensagens isoladas, mas, com histórico de conversa, passava a imitar as respostas anteriores: dizia "Bomba ligada por 3 minutos." sem chamar nenhuma ferramenta, e inventava pedidos de confirmação. Correções:
+
+- O histórico guarda a troca inteira (pedido, chamadas, resultados das ferramentas e resposta), só as 2 últimas trocas e por até 10 min.
+- `alegacao_sem_ferramenta`: se a resposta afirma uma ação ("liguei", "foi ligada", "criei", "listando", "confirma…", "responda sim") sem nenhuma ferramenta de ação naquela troca, o agente manda uma correção ao modelo e tenta de novo uma vez. Se ele insistir, a resposta vira "Não executei nenhuma ação. Pode repetir o pedido de outro jeito?". Negações ("não liguei") não contam. A resposta inventada fica na auditoria em `alucinacao_corrigida`.
+- Temperatura 0,1 no `/api/chat` (o padrão do Ollama é 0,8).
+- Retorno das ferramentas sem ambiguidade ("feito agora: ventilador ligado"); antes, "ventilador ligar" levava o modelo a dizer que o ventilador "já estava ligado".
+- Prompt: só fala da estufa (resposta fixa "Só consigo ajudar com a estufa."), quem pede confirmação é o sistema, não publica em tópicos MQTT.
+
+Conversa de teste depois das correções (2026-11-30): ligar e desligar o ventilador, luz barrada no modo noite com explicação, bomba pedindo confirmação e só ligando com "sim", cancelamento com "não", leitura de temperatura e umidade reais do HA, histórico da última hora, alerta condicional, alerta de umidade, lista de alertas, gráfico enviado como imagem (41 KB), troca de modo, recusa de tópico MQTT e de assunto fora da estufa. Com o Ollama sem responder em 60 s (a GPU estava ocupada por outro programa), o usuário recebeu o texto de fallback com os comandos `/`.
+
 ## Verificação
 
-- `pytest`: 23 passando (2026-11-30, Python 3.14, venv local). Rode com `-p no:cacheprovider --basetemp=<pasta sua>` se a pasta temporária padrão do pytest tiver sido criada pela sandbox de outra ferramenta.
+- `pytest`: 27 passando (2026-11-30, Python 3.14, venv local). Rode com `-p no:cacheprovider --basetemp=<pasta sua>` se a pasta temporária padrão do pytest tiver sido criada pela sandbox de outra ferramenta.
 - Avaliação real no Ollama: tabela acima.
 - Teste integrado com broker, HA e simulador: ver o diário do projeto.
 

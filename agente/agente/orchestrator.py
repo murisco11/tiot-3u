@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from datetime import datetime
 
@@ -6,8 +7,21 @@ from .security import autorizado, confirmar_sim
 from .tools import TOPICOS_COMANDO
 
 
-SYSTEM = "Você é o assistente de uma estufa e conversa pelo WhatsApp, sempre em português do Brasil. Use as ferramentas para qualquer dado e nunca invente números. Responda em até 3 frases curtas. Recuse educadamente assuntos fora da estufa e pedidos que nenhuma ferramenta atende, e explique as recusas de segurança. Para pedidos condicionais ('liga o ventilador se passar de 28'), leia o sensor: se a condição já vale, faça a ação; senão, crie um alerta com a ação."
+SYSTEM = "Você é o assistente de uma estufa e conversa pelo WhatsApp, sempre em português do Brasil. Você só fala da estufa: para qualquer outro assunto (geografia, notícias, piadas, contas), responda apenas 'Só consigo ajudar com a estufa.' Use as ferramentas para qualquer dado e nunca invente números. Responda em até 3 frases curtas. Recuse educadamente assuntos fora da estufa e pedidos que nenhuma ferramenta atende, e explique as recusas de segurança. Dispositivos, modo e alertas só mudam quando você chama a ferramenta: a cada pedido de ação, chame a ferramenta de novo, mesmo que já tenha feito algo parecido antes na conversa, e nunca diga que fez algo sem ter chamado. Quem pede confirmação é o sistema, nunca você. Você não publica em tópicos MQTT, não roda comandos e não controla nada além das ferramentas; se pedirem isso, diga que não pode. Para pedidos condicionais ('liga o ventilador se passar de 28'), leia o sensor: se a condição já vale, faça a ação; senão, crie um alerta com a ação."
 FALLBACK = "Não consegui consultar o assistente agora. Comandos: /status, /ligar ventilador, /ligar luz, /desligar ventilador, /desligar luz, /desligar bomba, /modo normal, /modo noite, /modo ferias, /ajuda."
+CORRECAO = "Atenção: você respondeu como se tivesse executado uma ação, mas não chamou nenhuma ferramenta, então nada aconteceu. Se o pedido é uma ação, chame a ferramenta agora. Se não, responda sem dizer que fez algo."
+NADA_FEITO = "Não executei nenhuma ação. Pode repetir o pedido de outro jeito?"
+FERRAMENTAS_DE_ACAO = {"controlar_dispositivo", "mudar_modo", "criar_alerta", "remover_alerta", "enviar_grafico", "resumo_do_dia"}
+ACAO_NO_PASSADO = re.compile(r"(?<!não )(?<!nao )\b(liguei|desliguei|ativei|acionei|mudei|alterei|criei|registrei|removi|enviei|programei|agendei|ligando|desligando|listando|verificando|consultando|enviando|buscando|checando|criando|mudando)\b|\bfo(i|ram) (ligad|desligad|ativad|criad|alterad|mudad|enviad|registrad)|responda sim|\bconfirm", re.IGNORECASE)
+ESTADO_DE_DISPOSITIVO = re.compile(r"\b(ligad[oa]s?|desligad[oa]s?)\b", re.IGNORECASE)
+
+
+def alegacao_sem_ferramenta(resposta, chamadas, pendencia_criada):
+    if pendencia_criada or any(c.get("nome") in FERRAMENTAS_DE_ACAO for c in chamadas):
+        return False
+    if ACAO_NO_PASSADO.search(resposta or ""):
+        return True
+    return not chamadas and bool(ESTADO_DE_DISPOSITIVO.search(resposta or ""))
 
 
 class Orquestrador:
@@ -48,7 +62,9 @@ class Orquestrador:
                 self.ferramentas.agenda.agendar(pendente["minutos"] * 60, lambda: self.mqtt.publicar(TOPICOS_COMANDO["bomba"], "OFF"))
                 resposta = f"Bomba ligada por {pendente['minutos']} min."
                 auditoria["origem"] = "confirmacao"
-                auditoria["ferramentas"].append({"nome": "controlar_dispositivo", "args": pendente, "permitido": True, "resultado": "executado"})
+                auditoria["entendido"] = f"confirmação: controlar_dispositivo(nome=bomba, acao=ligar, minutos={pendente['minutos']})"
+                auditoria["ferramentas"].append({"nome": "controlar_dispositivo", "args": {"nome": "bomba", "acao": "ligar", "minutos": pendente["minutos"]}, "permitido": True, "resultado": "executado"})
+                auditoria["duracao_ms"] = int((time.monotonic() - inicio) * 1000)
                 del self.pendencias[numero]
                 self.responder(resposta, numero)
                 auditoria["resposta"] = resposta
@@ -70,35 +86,23 @@ class Orquestrador:
         except Exception:
             modo = "desconhecido"
         hist = self.historicos.setdefault(numero, [])
-        cutoff = time.time() - 1800
-        hist[:] = [x for x in hist if x[0] >= cutoff][-6:]
+        cutoff = time.time() - 600
+        hist[:] = [x for x in hist if x[0] >= cutoff][-2:]
         messages = [{"role": "system", "content": f"{SYSTEM}\nModo atual: {modo}. Data e hora local: {now.isoformat()}."}]
-        for _, user, assistant in hist:
-            messages.extend([{"role": "user", "content": user}, {"role": "assistant", "content": assistant}])
-        messages.append({"role": "user", "content": texto})
+        for _, anteriores in hist:
+            messages.extend(anteriores)
+        pedido = {"role": "user", "content": texto}
+        messages.append(pedido)
+        turno = [pedido]
         calls_auditoria, resposta, falha = [], "", False
         try:
-            for _ in range(self.config.agente_max_iteracoes):
-                resposta, chamadas = self.modelo.chat(messages, self.ferramentas.esquemas)
-                if not chamadas:
-                    break
-                messages.append({"role": "assistant", "content": resposta, "tool_calls": chamadas})
-                for chamada in chamadas:
-                    fn = chamada.get("function", {})
-                    nome, args = fn.get("name", ""), fn.get("arguments", {})
-                    if isinstance(args, str):
-                        try:
-                            args = json.loads(args)
-                        except json.JSONDecodeError:
-                            args = None
-                    saida = self.ferramentas.executar(nome, args, numero)
-                    calls_auditoria.append({"nome": nome, "args": args, **saida})
-                    messages.append({"role": "tool", "tool_name": nome, "content": json.dumps(saida, ensure_ascii=False)})
-                    if saida.get("resultado") == "aguardando confirmação":
-                        resposta = f"Confirma ligar a bomba por {self.pendencias[numero]['minutos']} min? Responda SIM"
-                        break
-                if resposta.startswith("Confirma ligar a bomba"):
-                    break
+            resposta = self._rodar(messages, turno, calls_auditoria, numero)
+            if alegacao_sem_ferramenta(resposta, calls_auditoria, numero in self.pendencias):
+                auditoria["alucinacao_corrigida"] = resposta
+                messages.extend([{"role": "assistant", "content": resposta}, {"role": "user", "content": CORRECAO}])
+                resposta = self._rodar(messages, turno, calls_auditoria, numero)
+                if alegacao_sem_ferramenta(resposta, calls_auditoria, numero in self.pendencias):
+                    resposta = NADA_FEITO
             if not resposta or not resposta.strip():
                 recusas = [x.get("motivo") for x in calls_auditoria if not x.get("permitido") and x.get("motivo")]
                 if recusas:
@@ -112,8 +116,35 @@ class Orquestrador:
             self.mqtt.publicar("agente/modelo/status", "falha", True)
         else:
             self.mqtt.publicar("agente/modelo/status", "ok", True)
+            turno.append({"role": "assistant", "content": resposta})
+            hist.append((time.time(), turno))
         self.responder(resposta, numero)
-        hist.append((time.time(), texto, resposta))
         entendidos = [f"{x['nome']}({', '.join(f'{k}={v}' for k, v in (x.get('args') or {}).items())})" for x in calls_auditoria if x.get("nome")]
         auditoria.update({"entendido": "; ".join(entendidos) or "conversa sem ação", "ferramentas": calls_auditoria, "resposta": resposta, "duracao_ms": int((time.monotonic() - inicio) * 1000)})
         self.auditoria.registrar(auditoria)
+
+    def _rodar(self, messages, turno, calls_auditoria, numero):
+        resposta = ""
+        for _ in range(self.config.agente_max_iteracoes):
+            resposta, chamadas = self.modelo.chat(messages, self.ferramentas.esquemas)
+            if not chamadas:
+                return resposta
+            pedido_ferramentas = {"role": "assistant", "content": resposta, "tool_calls": chamadas}
+            messages.append(pedido_ferramentas)
+            turno.append(pedido_ferramentas)
+            for chamada in chamadas:
+                fn = chamada.get("function", {})
+                nome, args = fn.get("name", ""), fn.get("arguments", {})
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except json.JSONDecodeError:
+                        args = None
+                saida = self.ferramentas.executar(nome, args, numero)
+                calls_auditoria.append({"nome": nome, "args": args, **saida})
+                retorno = {"role": "tool", "tool_name": nome, "content": json.dumps(saida, ensure_ascii=False)}
+                messages.append(retorno)
+                turno.append(retorno)
+                if saida.get("resultado") == "aguardando confirmação":
+                    return f"Confirma ligar a bomba por {self.pendencias[numero]['minutos']} min? Responda SIM"
+        return resposta

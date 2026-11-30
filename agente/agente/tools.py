@@ -18,9 +18,9 @@ def definicoes(config):
     return [
         tool("ler_sensor", "Lê o valor atual de um sensor da estufa. Use nome='todos' para ver temperatura, umidade e luminosidade de uma vez (ex.: 'mostre os sensores', 'como está a estufa?').", {"nome": enum(["temperatura", "umidade", "luminosidade", "todos"])}, ["nome"]),
         tool("consultar_historico", "Média, mínimo, máximo e tendência de um sensor nas últimas horas (ex.: 'como foi a temperatura nas últimas 3 horas?' -> sensor=temperatura, horas=3).", {"sensor": enum(list(SENSORES)), "horas": inteiro(1, 48)}, ["sensor", "horas"]),
-        tool("controlar_dispositivo", "Liga ou desliga o ventilador, a luz de cultivo ou a bomba de irrigação. Só envie 'minutos' se o usuário pedir um tempo (ex.: 'liga a bomba por 5 minutos'). Ligar a bomba sempre pede confirmação ao usuário.", {"nome": enum(list(DISPOSITIVOS)), "acao": enum(["ligar", "desligar"]), "minutos": inteiro(1, config.bomba_max_min)}, ["nome", "acao"]),
+        tool("controlar_dispositivo", "Liga ou desliga o ventilador, a luz de cultivo ou a bomba de irrigação. 'minutos' é opcional: chame sem ele quando o usuário não disser tempo (ex.: 'liga a luz' -> nome=luz, acao=ligar; 'liga a bomba' -> nome=bomba, acao=ligar). Use 'minutos' só se o usuário disser o tempo (ex.: 'liga a bomba por 5 minutos'). O sistema pede a confirmação da bomba sozinho.", {"nome": enum(list(DISPOSITIVOS)), "acao": enum(["ligar", "desligar"]), "minutos": inteiro(1, config.bomba_max_min)}, ["nome", "acao"]),
         tool("listar_dispositivos", "Diz quais dispositivos estão ligados ou desligados e o modo atual da estufa.", {}),
-        tool("criar_alerta", "Avisa o usuário quando a temperatura ou a umidade cruzar um valor. Se o usuário pedir para fazer algo nesse momento, use 'acao' (ex.: 'liga o ventilador se passar de 28' -> sensor=temperatura, condicao=acima, valor=28, acao=ligar_ventilador).", {"sensor": enum(["temperatura", "umidade"]), "condicao": enum(["acima", "abaixo"]), "valor": {"type": "number", "minimum": 0, "maximum": 100}, "acao": enum(["ligar_ventilador", "desligar_ventilador", "ligar_luz", "desligar_luz"])}, ["sensor", "condicao", "valor"]),
+        tool("criar_alerta", "Avisa o usuário quando a temperatura ou a umidade cruzar um valor. Pedido só de aviso não tem 'acao' (ex.: 'me avisa se a umidade cair abaixo de 40' -> sensor=umidade, condicao=abaixo, valor=40). Use 'acao' apenas se o usuário pedir para ligar ou desligar algo nesse momento (ex.: 'liga o ventilador se passar de 28' -> sensor=temperatura, condicao=acima, valor=28, acao=ligar_ventilador).", {"sensor": enum(["temperatura", "umidade"]), "condicao": enum(["acima", "abaixo"]), "valor": {"type": "number", "minimum": 0, "maximum": 100}, "acao": enum(["ligar_ventilador", "desligar_ventilador", "ligar_luz", "desligar_luz"])}, ["sensor", "condicao", "valor"]),
         tool("listar_alertas", "Lista os alertas que o usuário criou e ainda estão ativos.", {}),
         tool("remover_alerta", "Remove um alerta ativo pelo id mostrado em listar_alertas.", {"id": {"type": "string"}}, ["id"]),
         tool("mudar_modo", "Muda o modo da estufa: normal, noite (luz sempre apagada) ou ferias (rega automática).", {"modo": enum(["normal", "noite", "ferias"])}, ["modo"]),
@@ -98,7 +98,9 @@ class RegistroFerramentas:
                 self.mqtt.publicar(topico, "ON" if acao == "ligar" else "OFF")
                 if "minutos" in args and acao == "ligar":
                     self.agenda.agendar(args["minutos"] * 60, lambda: self.mqtt.publicar(topico, "OFF"))
-                return {"permitido": True, "resultado": f"{n} {acao}"}
+                estado = "ligado" if acao == "ligar" else "desligado"
+                prazo = f" por {args['minutos']} min" if "minutos" in args and acao == "ligar" else ""
+                return {"permitido": True, "resultado": f"feito agora: {n} {estado}{prazo}"}
             if nome == "listar_dispositivos":
                 estados = {n: self.ha.estado(e)["state"] for n, e in DISPOSITIVOS.items()}
                 estados["modo"] = self.ha.estado("select.estufa_modo")["state"]
@@ -117,7 +119,7 @@ class RegistroFerramentas:
                 return {"permitido": True, "resultado": str(self.alertas.remover(args["id"]))}
             if nome == "mudar_modo":
                 self.mqtt.publicar("estufa/modo/set", args["modo"])
-                return {"permitido": True, "resultado": f"modo {args['modo']} solicitado"}
+                return {"permitido": True, "resultado": f"feito agora: modo alterado para {args['modo']}"}
             if nome == "enviar_grafico":
                 return {"permitido": True, "resultado": self.graficos.enviar(args["sensor"], args["horas"], numero)}
             if nome == "resumo_do_dia":

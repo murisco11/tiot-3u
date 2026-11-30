@@ -76,7 +76,7 @@ class ClienteModelo:
             resposta = self.client.post(f"{self.url}/api/generate", json=corpo)
             resposta.raise_for_status()
             return self._interpretar(resposta.json().get("response", ""))
-        corpo = {"model": self.modelo, "messages": messages, "tools": tools, "stream": False}
+        corpo = {"model": self.modelo, "messages": messages, "tools": tools, "stream": False, "options": {"temperature": 0.1}}
         if self.think is not None:
             corpo["think"] = self.think
         resposta = self.client.post(f"{self.url}/api/chat", json=corpo)
