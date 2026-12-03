@@ -6,7 +6,7 @@ from agente.security import autorizado, confirmar_sim
 from agente.model import ClienteModelo
 from agente.history import estatisticas
 from agente.tools import RegistroFerramentas
-from agente.orchestrator import Orquestrador, FALLBACK, NADA_FEITO, alegacao_sem_ferramenta
+from agente.orchestrator import Orquestrador, FALLBACK, NADA_FEITO, alegacao_sem_ferramenta, excluidos
 
 
 class FalsoMQTT:
@@ -353,3 +353,19 @@ def test_alerta_com_condicao_ja_valendo_executa_agora(tmp_path):
     resultado = ferramentas.executar("criar_alerta", {"sensor": "temperatura", "condicao": "acima", "valor": 20, "acao": "ligar_ventilador"}, "5584999999999")
     assert (("estufa/dispositivo/ventilador/set", "ON"), {}) in mqtt.mensagens
     assert "condição já vale agora" in resultado["resultado"]
+
+
+def test_excecao_do_usuario_nunca_e_executada(tmp_path):
+    assert excluidos("desliga tudo menos o ventilador") == {"ventilador": {"ligar", "desligar"}}
+    assert excluidos("desliga o ventilador e a luz mas deixa a bomba ligada") == {"bomba": {"ligar", "desligar"}}
+    assert excluidos("deixa a bomba ligada") == {"bomba": {"desligar"}}
+    assert excluidos("deixa a luz desligada") == {"luz": {"ligar"}}
+    assert set(excluidos("liga tudo exceto as luzes e a bomba")) == {"luz", "bomba"}
+    assert excluidos("liga o ventilador") == {}
+    desliga = lambda nome: {"function": {"name": "controlar_dispositivo", "arguments": {"nome": nome, "acao": "desligar"}}}
+    model = FakeModel([("", [desliga("luz"), desliga("bomba"), desliga("ventilador")]), ("Feito.", [])])
+    agent, mqtt, _, audit, _, _ = setup(tmp_path, model)
+    agent.processar({"de": "5584999999999", "texto": "desliga tudo menos o ventilador"})
+    topicos = [x[0][0] for x in mqtt.mensagens]
+    assert "estufa/dispositivo/ventilador/set" not in topicos and "estufa/dispositivo/luz/set" in topicos
+    assert any(f["motivo"] == "o usuário pediu para não mexer" for f in audit.items[-1]["ferramentas"] if not f["permitido"])

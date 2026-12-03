@@ -13,7 +13,22 @@ CORRECAO = "Atenção: você respondeu como se tivesse executado uma ação, mas
 NADA_FEITO = "Não executei nenhuma ação. Pode repetir o pedido de outro jeito?"
 FERRAMENTAS_DE_ACAO = {"controlar_dispositivo", "mudar_modo", "criar_alerta", "remover_alerta", "enviar_grafico", "resumo_do_dia"}
 ACAO_NO_PASSADO = re.compile(r"(?<!não )(?<!nao )\b(liguei|desliguei|ativei|acionei|mudei|alterei|criei|registrei|removi|enviei|programei|agendei|ligando|desligando|listando|verificando|consultando|enviando|buscando|checando|criando|mudando)\b|\bfo(i|ram) (ligad|desligad|ativad|criad|alterad|mudad|enviad|registrad)|responda sim|\bconfirm", re.IGNORECASE)
+EXCECAO = re.compile(r"\b(menos|exceto|deix[ae]|mant[ée]m|mantenha|sem mexer)\b(.*)", re.IGNORECASE | re.DOTALL)
+NOMES_DISPOSITIVO = {"ventilador": r"ventilador", "luz": r"luz|luzes|l[âa]mpada", "bomba": r"bomba"}
 ESTADO_DE_DISPOSITIVO = re.compile(r"\b(ligad[oa]s?|desligad[oa]s?)\b", re.IGNORECASE)
+
+
+def excluidos(texto):
+    """Ações proibidas por dispositivo: 'menos o ventilador' bloqueia tudo; 'deixa a bomba ligada' só bloqueia desligar."""
+    achado = EXCECAO.search(texto or "")
+    if not achado:
+        return {}
+    palavra, resto = achado.group(1).lower(), achado.group(2)
+    acoes = {"ligar", "desligar"}
+    # "deixa a luz ligada" sozinho é um pedido; depois de outro pedido ("..., mas deixa a bomba") é exceção e bloqueia tudo
+    if palavra.startswith(("deix", "mant")) and not (texto or "")[:achado.start()].strip():
+        acoes = {"ligar"} if re.search(r"\bdesligad", resto, re.I) else {"desligar"} if re.search(r"\bligad", resto, re.I) else acoes
+    return {nome: acoes for nome, padrao in NOMES_DISPOSITIVO.items() if re.search(rf"\b({padrao})\b", resto, re.IGNORECASE)}
 
 
 def alegacao_sem_ferramenta(resposta, chamadas, pendencia_criada):
@@ -96,11 +111,11 @@ class Orquestrador:
         turno = [pedido]
         calls_auditoria, resposta, falha = [], "", False
         try:
-            resposta = self._rodar(messages, turno, calls_auditoria, numero)
+            resposta = self._rodar(messages, turno, calls_auditoria, numero, excluidos(texto))
             if alegacao_sem_ferramenta(resposta, calls_auditoria, numero in self.pendencias):
                 auditoria["alucinacao_corrigida"] = resposta
                 messages.extend([{"role": "assistant", "content": resposta}, {"role": "user", "content": CORRECAO}])
-                resposta = self._rodar(messages, turno, calls_auditoria, numero)
+                resposta = self._rodar(messages, turno, calls_auditoria, numero, excluidos(texto))
                 if alegacao_sem_ferramenta(resposta, calls_auditoria, numero in self.pendencias):
                     resposta = NADA_FEITO
             if not resposta or not resposta.strip():
@@ -123,7 +138,8 @@ class Orquestrador:
         auditoria.update({"entendido": "; ".join(entendidos) or "conversa sem ação", "ferramentas": calls_auditoria, "resposta": resposta, "duracao_ms": int((time.monotonic() - inicio) * 1000)})
         self.auditoria.registrar(auditoria)
 
-    def _rodar(self, messages, turno, calls_auditoria, numero):
+    def _rodar(self, messages, turno, calls_auditoria, numero, proibidos=None):
+        proibidos = proibidos or {}
         resposta = ""
         for _ in range(self.config.agente_max_iteracoes):
             confirmar = False
@@ -141,7 +157,11 @@ class Orquestrador:
                         args = json.loads(args)
                     except json.JSONDecodeError:
                         args = None
-                saida = self.ferramentas.executar(nome, args, numero)
+                if nome == "controlar_dispositivo" and isinstance(args, dict) and args.get("acao") in proibidos.get(args.get("nome"), ()):
+                    # regra no código: o modelo de 3B às vezes mexe no que o usuário mandou deixar
+                    saida = {"permitido": False, "motivo": "o usuário pediu para não mexer", "resultado": f"não mexi: o usuário pediu para deixar {args['nome']} como está"}
+                else:
+                    saida = self.ferramentas.executar(nome, args, numero)
                 calls_auditoria.append({"nome": nome, "args": args, **saida})
                 retorno = {"role": "tool", "tool_name": nome, "content": json.dumps(saida, ensure_ascii=False)}
                 messages.append(retorno)
