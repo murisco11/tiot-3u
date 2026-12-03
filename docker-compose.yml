@@ -130,6 +130,7 @@ services:
       WHATSAPP_MODO: ${WHATSAPP_MODO:-self}
       NUMEROS_AUTORIZADOS: ${NUMEROS_AUTORIZADOS:-}
       LIMITE_MSG_POR_MINUTO: ${LIMITE_MSG_POR_MINUTO:-6}
+      BOT_DEBUG: ${BOT_DEBUG:-0}
     # nome fixo: o Chromium só reaproveita a trava da sessão se ela for do mesmo "computador";
     # com nome aleatório, o bot não reinicia depois de recriado
     hostname: estufa-bot

@@ -2,11 +2,12 @@ import 'dotenv/config'
 import whatsapp from 'whatsapp-web.js' // CommonJS: não aceita import nomeado no Node
 import mqtt from 'mqtt'
 import qrcode from 'qrcode-terminal'
-import { buildIncoming, createRateLimiter, createSendQueue, decideMessage, INVISIBLE_MARKER, isAuthorized, maskedNumber, normalizeNumber, parseAuthorizedNumbers, validateOutgoing } from './core.js'
+import { ownIdentities, buildIncoming, createRateLimiter, createSendQueue, decideMessage, INVISIBLE_MARKER, isAuthorized, maskedNumber, normalizeNumber, parseAuthorizedNumbers, validateOutgoing } from './core.js'
 const { Client, LocalAuth, MessageMedia } = whatsapp
 
 const mode = process.env.WHATSAPP_MODO || 'self'
 const authorized = parseAuthorizedNumbers(process.env.NUMEROS_AUTORIZADOS)
+const debug = process.env.BOT_DEBUG === '1'
 const limit = Math.max(1, Number.parseInt(process.env.LIMITE_MSG_POR_MINUTO || '6', 10))
 const allowOwner = mode === 'self' && authorized.length > 0
 const limiter = createRateLimiter(limit)
@@ -15,6 +16,7 @@ const sentIds = new Set()
 let client
 let mqttClient
 let ownerChat
+let ownLid
 let restartTimer
 let stopped = false
 let waStatus = 'offline'
@@ -102,7 +104,9 @@ async function deliver(item) {
     return
   }
   let chatId
-  if (item.targetNumber) chatId = `${item.targetNumber}@c.us`
+  // resposta para o próprio dono vai para o chat consigo mesmo
+  if (item.targetNumber && mode === 'self' && isAuthorized(item.targetNumber, [String(ownerChat).split('@')[0]])) chatId = ownerChat
+  else if (item.targetNumber) chatId = `${item.targetNumber}@c.us`
   else if (mode === 'self') chatId = ownerChat
   else chatId = `${authorized[0]}@c.us`
   if (!chatId) return
@@ -122,7 +126,9 @@ async function handleMessage(message, eventMode) {
   let chat = null
   try { chat = await message.getChat() } catch {}
   const resolved = mode === 'contatos' ? await resolveNumber(message, chat) : ''
-  const decision = decideMessage(message, mode, client.info, resolved, authorized)
+  const decision = decideMessage(message, mode, { ...client.info, lid: client.info?.lid ?? ownLid }, resolved, authorized)
+  // BOT_DEBUG=1: mostra por que cada mensagem foi aceita ou recusada, sem o texto
+  if (debug) console.log(JSON.stringify({ debug: eventMode, aceita: decision.accept, motivo: decision.reason, fromMe: message.fromMe, from: message.from, to: message.to, remote: message.id?.remote, meus: ownIdentities({ ...client.info, lid: client.info?.lid ?? ownLid }).map(id => id?._serialized ?? id) }))
   if (!decision.accept) {
     if (decision.reason === 'owner_unauthorized') console.error('O número do dono não está em NUMEROS_AUTORIZADOS; mensagens não serão encaminhadas')
     return
@@ -169,6 +175,8 @@ function startWhatsApp() {
   })
   client.on('ready', async () => {
     ownerChat = client.info?.wid?._serialized || client.info?.wid
+    // o WhatsApp endereça o chat consigo mesmo pelo @lid, que client.info nem sempre traz
+    try { ownLid = (await client.getContactLidAndPhone([ownerChat]))?.[0]?.lid } catch { ownLid = undefined }
     setStatus('online')
     const pending = queue.setReady()
     for (const item of pending) await deliver(item)
