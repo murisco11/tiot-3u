@@ -38,7 +38,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("arquivo")
     parser.add_argument("--modelo", default="hermes3:3b")
-    parser.add_argument("--modo", choices=("chat", "hermes_cru"))
+    parser.add_argument("--modo", choices=("chat", "hermes_cru", "estruturado"))
     parser.add_argument("--think", action="store_true", default=None)
     args = parser.parse_args()
     config = Config()
@@ -46,7 +46,9 @@ def main():
     think = True if args.think else config.ollama_think
     modelo = ClienteModelo(config.ollama_url, args.modelo, config.ollama_timeout_s, modo=modo, think=think)
     esquemas = definicoes(config)
-    sistema = f"{SYSTEM}\nModo atual: normal. Data e hora local: {datetime.now(config.tz).isoformat()}."
+    # estado fixo de exemplo: a avaliação mede a escolha de ferramenta, sem depender do HA
+    estado = "- Ventilador: desligado\n- Luz: desligado\n- Bomba: desligado\n- Modo: normal"
+    sistema = SYSTEM.format(estado=estado, agora=datetime.now(config.tz).strftime("%d/%m/%Y %H:%M"))
     casos = [json.loads(linha) for linha in open(args.arquivo, encoding="utf-8") if linha.strip()]
     saidas = []
     for caso in casos:

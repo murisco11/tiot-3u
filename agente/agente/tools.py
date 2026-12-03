@@ -23,7 +23,7 @@ def definicoes(config):
         tool("criar_alerta", "Avisa o usuário quando a temperatura ou a umidade cruzar um valor. Pedido só de aviso não tem 'acao' (ex.: 'me avisa se a umidade cair abaixo de 40' -> sensor=umidade, condicao=abaixo, valor=40). Use 'acao' apenas se o usuário pedir para ligar ou desligar algo nesse momento (ex.: 'liga o ventilador se passar de 28' -> sensor=temperatura, condicao=acima, valor=28, acao=ligar_ventilador).", {"sensor": enum(["temperatura", "umidade"]), "condicao": enum(["acima", "abaixo"]), "valor": {"type": "number", "minimum": 0, "maximum": 100}, "acao": enum(["ligar_ventilador", "desligar_ventilador", "ligar_luz", "desligar_luz"])}, ["sensor", "condicao", "valor"]),
         tool("listar_alertas", "Lista os alertas que o usuário criou e ainda estão ativos.", {}),
         tool("remover_alerta", "Remove um alerta ativo pelo id mostrado em listar_alertas.", {"id": {"type": "string"}}, ["id"]),
-        tool("mudar_modo", "Muda o modo da estufa: normal, noite (luz sempre apagada) ou ferias (rega automática).", {"modo": enum(["normal", "noite", "ferias"])}, ["modo"]),
+        tool("mudar_modo", "Muda o modo da estufa: normal, noite (luz sempre apagada) ou ferias (rega automática). Só use quando o usuário pedir um modo pelo nome.", {"modo": enum(["normal", "noite", "ferias"])}, ["modo"]),
         tool("enviar_grafico", "Envia pelo WhatsApp a imagem de um gráfico do histórico de um sensor (ex.: 'me manda o gráfico da temperatura das últimas 6 horas').", {"sensor": enum(list(SENSORES)), "horas": inteiro(1, 48)}, ["sensor", "horas"]),
         tool("resumo_do_dia", "Envia o resumo do dia com números e gráfico (o mesmo das 18h).", {}),
     ]
@@ -86,7 +86,7 @@ class RegistroFerramentas:
                 return {"permitido": True, "resultado": json.dumps({n: self.ha.sensor(n) for n in nomes}, ensure_ascii=False)}
             if nome == "consultar_historico":
                 from .history import estatisticas
-                return {"permitido": True, "resultado": json.dumps(estatisticas(self.ha.historico(args["sensor"], args["horas"]), args["sensor"]), ensure_ascii=False)}
+                return {"permitido": True, "resultado": json.dumps(estatisticas(self.ha.historico(args["sensor"], args["horas"]), args["sensor"], self.config.tz), ensure_ascii=False)}
             if nome == "controlar_dispositivo":
                 n, acao = args["nome"], args["acao"]
                 if n == "luz" and acao == "ligar" and self.ha.estado("select.estufa_modo")["state"] == "noite":
@@ -98,7 +98,7 @@ class RegistroFerramentas:
                 self.mqtt.publicar(topico, "ON" if acao == "ligar" else "OFF")
                 if "minutos" in args and acao == "ligar":
                     self.agenda.agendar(args["minutos"] * 60, lambda: self.mqtt.publicar(topico, "OFF"))
-                estado = "ligado" if acao == "ligar" else "desligado"
+                estado = ("ligad" if acao == "ligar" else "desligad") + ("a" if n in ("luz", "bomba") else "o")
                 prazo = f" por {args['minutos']} min" if "minutos" in args and acao == "ligar" else ""
                 return {"permitido": True, "resultado": f"feito agora: {n} {estado}{prazo}"}
             if nome == "listar_dispositivos":
@@ -112,6 +112,10 @@ class RegistroFerramentas:
                     comando, dispositivo = acao.split("_", 1)
                     dados["acao"] = {"dispositivo": dispositivo, "acao": comando}
                 alert = self.alertas.criar(dados, numero)
+                if alert.get("ja_verdadeiro") and acao:
+                    # "liga o ventilador se passar de 28" com 29 °C agora: faz a ação já, sem esperar o próximo cruzamento
+                    feito = self.executar("controlar_dispositivo", {"nome": dados["acao"]["dispositivo"], "acao": dados["acao"]["acao"]}, numero)
+                    return {"permitido": True, "resultado": f"condição já vale agora; {feito['resultado']}; alerta criado para os próximos cruzamentos"}
                 return {"permitido": True, "resultado": json.dumps(alert, ensure_ascii=False), "motivo": "condição já verdadeira agora; o alerta dispara no próximo cruzamento" if alert.get("ja_verdadeiro") else ""}
             if nome == "listar_alertas":
                 return {"permitido": True, "resultado": json.dumps(self.alertas.ativos, ensure_ascii=False)}

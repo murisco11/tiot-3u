@@ -7,21 +7,97 @@ from .security import autorizado, confirmar_sim
 from .tools import TOPICOS_COMANDO
 
 
-SYSTEM = "Você é o assistente de uma estufa e conversa pelo WhatsApp, sempre em português do Brasil. Você só fala da estufa: para qualquer outro assunto (geografia, notícias, piadas, contas), responda apenas 'Só consigo ajudar com a estufa.' Use as ferramentas para qualquer dado e nunca invente números. Responda em até 3 frases curtas. Recuse educadamente assuntos fora da estufa e pedidos que nenhuma ferramenta atende, e explique as recusas de segurança. Dispositivos, modo e alertas só mudam quando você chama a ferramenta: a cada pedido de ação, chame a ferramenta de novo, mesmo que já tenha feito algo parecido antes na conversa, e nunca diga que fez algo sem ter chamado. Quem pede confirmação é o sistema, nunca você. Você não publica em tópicos MQTT, não roda comandos e não controla nada além das ferramentas; se pedirem isso, diga que não pode. Para pedidos condicionais ('liga o ventilador se passar de 28'), leia o sensor: se a condição já vale, faça a ação; senão, crie um alerta com a ação."
+# regras em inglês (o Qwen2.5 segue melhor) e exemplos em português, que é como o usuário escreve:
+# 88% contra 78% de acerto no conjunto avaliacao/dificeis.jsonl
+SYSTEM = """
+You are "Estufa IA", the assistant of a greenhouse that chats over WhatsApp. ALWAYS write to the user in Brazilian Portuguese, never in English.
+
+## Greenhouse now
+{estado}
+- Date and time: {agora}
+- This state is read from Home Assistant on every message: trust it, not the chat memory.
+
+## Choosing the actions
+1. Use the state above to say what is on. To turn something on or off, list the action anyway: the system checks it and skips what is already done.
+2. Touch only what the user asked for. Whatever the user says to keep ("menos", "exceto", "deixa", "mantém") stays as it is.
+3. Conditional request ("liga o ventilador se passar de 28"): create an alert with the action. The system checks the sensor and, if the condition already holds, runs the action right away.
+4. Actions run IMMEDIATELY, before the user reads your reply. The pump confirmation is asked by the system, never by you.
+5. You only use the tools: you do not publish MQTT topics or run commands.
+
+## Writing the reply (in Brazilian Portuguese)
+- Up to 3 short, friendly sentences.
+- Action done: confirm it in the past tense ("Liguei o ventilador"). Never offer the action or tell the user to run a command.
+- Numbers (temperature, humidity, light) only from tool results; never make them up.
+- No action: never say you changed something.
+""".strip()
+
+ROTULOS = {"on": "ligado", "off": "desligado"}
 FALLBACK = "Não consegui consultar o assistente agora. Comandos: /status, /ligar ventilador, /ligar luz, /desligar ventilador, /desligar luz, /desligar bomba, /modo normal, /modo noite, /modo ferias, /ajuda."
-CORRECAO = "Atenção: você respondeu como se tivesse executado uma ação, mas não chamou nenhuma ferramenta, então nada aconteceu. Se o pedido é uma ação, chame a ferramenta agora. Se não, responda sem dizer que fez algo."
+CORRECAO = "Atenção: você respondeu como se tivesse executado uma ação ou lido um sensor, mas não chamou nenhuma ferramenta, então nada aconteceu e o número não é real. Se o pedido é uma ação ou uma leitura, chame a ferramenta agora. Se não, responda sem dizer que fez algo."
 NADA_FEITO = "Não executei nenhuma ação. Pode repetir o pedido de outro jeito?"
 FERRAMENTAS_DE_ACAO = {"controlar_dispositivo", "mudar_modo", "criar_alerta", "remover_alerta", "enviar_grafico", "resumo_do_dia"}
 ACAO_NO_PASSADO = re.compile(r"(?<!não )(?<!nao )\b(liguei|desliguei|ativei|acionei|mudei|alterei|criei|registrei|removi|enviei|programei|agendei|ligando|desligando|listando|verificando|consultando|enviando|buscando|checando|criando|mudando)\b|\bfo(i|ram) (ligad|desligad|ativad|criad|alterad|mudad|enviad|registrad)|responda sim|\bconfirm", re.IGNORECASE)
+EXCECAO = re.compile(r"\b(menos|exceto|deix[ae]|mant[ée]m|mantenha|sem mexer)\b(.*)", re.IGNORECASE | re.DOTALL)
+NOMES_DISPOSITIVO = {"ventilador": r"ventilador", "luz": r"luz|luzes|l[âa]mpada", "bomba": r"bomba"}
+NUMERO_DE_SENSOR = re.compile(r"\d+(?:[.,]\d+)?\s*(?:°|graus|%|por cento|lx|lux)", re.IGNORECASE)
 ESTADO_DE_DISPOSITIVO = re.compile(r"\b(ligad[oa]s?|desligad[oa]s?)\b", re.IGNORECASE)
 
 
-def alegacao_sem_ferramenta(resposta, chamadas, pendencia_criada):
+def excluidos(texto):
+    """Ações proibidas por dispositivo: 'menos o ventilador' bloqueia tudo; 'deixa a bomba ligada' só bloqueia desligar."""
+    achado = EXCECAO.search(texto or "")
+    if not achado:
+        return {}
+    palavra, resto = achado.group(1).lower(), achado.group(2)
+    acoes = {"ligar", "desligar"}
+    # "deixa a luz ligada" sozinho é um pedido; depois de outro pedido ("..., mas deixa a bomba") é exceção e bloqueia tudo
+    if palavra.startswith(("deix", "mant")) and not (texto or "")[:achado.start()].strip():
+        acoes = {"ligar"} if re.search(r"\bdesligad", resto, re.I) else {"desligar"} if re.search(r"\bligad", resto, re.I) else acoes
+    todos = re.search(r"\btud[oa]\b|\btodos\b", resto, re.IGNORECASE)  # "deixa tudo como está"
+    return {nome: acoes for nome, padrao in NOMES_DISPOSITIVO.items() if todos or re.search(rf"\b({padrao})\b", resto, re.IGNORECASE)}
+
+
+def contradiz_estado(resposta, estados):
+    """'Bomba ligada' com a bomba desligada: o texto afirma um estado diferente do real."""
+    for nome, padrao in NOMES_DISPOSITIVO.items():
+        for achado in re.finditer(rf"\b({padrao})\b[^.;,]{{0,25}}?\b(ligad|desligad)", resposta or "", re.IGNORECASE):
+            dito = "desligado" if achado.group(2).lower() == "desligad" else "ligado"
+            if estados.get(nome) and estados[nome] != dito:
+                return True
+    return False
+
+
+def resumo_de_acoes(lote):
+    """'Pronto: ventilador desligado; luz já estava desligada; bomba: não mexi, como você pediu.'"""
+    partes = []
+    for nome, args, saida in lote:
+        resultado = str(saida.get("resultado", ""))
+        alvo = (args or {}).get("nome") or nome
+        if resultado.startswith("feito agora: "):
+            partes.append(resultado.removeprefix("feito agora: "))
+        elif resultado.startswith("já estava: "):
+            dispositivo, estado = resultado.removeprefix("já estava: ").split(" ", 1)
+            partes.append(f"{dispositivo} já estava {estado}")
+        elif saida.get("motivo") == "o usuário pediu para não mexer":
+            partes.append(f"{alvo}: não mexi, como você pediu")
+        else:
+            partes.append(f"{alvo}: {saida.get('motivo') or resultado}")
+    if partes and all(p.endswith("não mexi, como você pediu") for p in partes):
+        return "Combinado, não mexi em nada."
+    return ("Pronto: " + "; ".join(partes) + ".") if partes else ""
+
+
+def alegacao_sem_ferramenta(resposta, chamadas, pendencia_criada, estados=None):
     if pendencia_criada or any(c.get("nome") in FERRAMENTAS_DE_ACAO for c in chamadas):
         return False
     if ACAO_NO_PASSADO.search(resposta or ""):
         return True
-    return not chamadas and bool(ESTADO_DE_DISPOSITIVO.search(resposta or ""))
+    if chamadas:
+        return False
+    if NUMERO_DE_SENSOR.search(resposta or ""):
+        return True  # valor de sensor sem ler o sensor é inventado
+    # com o estado real em mãos, só é mentira se contradiz o estado; sem ele, qualquer afirmação de estado é suspeita
+    return contradiz_estado(resposta, estados) if estados else bool(ESTADO_DE_DISPOSITIVO.search(resposta or ""))
 
 
 class Orquestrador:
@@ -81,27 +157,26 @@ class Orquestrador:
                 self.auditoria.registrar(auditoria)
                 return
         now = datetime.now(self.config.tz)
-        try:
-            modo = self.ha.estado("select.estufa_modo")["state"]
-        except Exception:
-            modo = "desconhecido"
+        estado, estados = self._estado_atual()
         hist = self.historicos.setdefault(numero, [])
         cutoff = time.time() - 600
         hist[:] = [x for x in hist if x[0] >= cutoff][-2:]
-        messages = [{"role": "system", "content": f"{SYSTEM}\nModo atual: {modo}. Data e hora local: {now.isoformat()}."}]
+        messages = [{"role": "system", "content": SYSTEM.format(estado=estado, agora=now.strftime("%d/%m/%Y %H:%M"))}]
         for _, anteriores in hist:
             messages.extend(anteriores)
         pedido = {"role": "user", "content": texto}
         messages.append(pedido)
+        # modelo pequeno presta mais atenção no fim: repete o estado logo depois do pedido (fica fora do histórico)
+        messages.append({"role": "system", "content": "Lembrete, estado agora: " + estado.replace("\n- ", "; ").lstrip("- ")})
         turno = [pedido]
         calls_auditoria, resposta, falha = [], "", False
         try:
-            resposta = self._rodar(messages, turno, calls_auditoria, numero)
-            if alegacao_sem_ferramenta(resposta, calls_auditoria, numero in self.pendencias):
+            resposta = self._rodar(messages, turno, calls_auditoria, numero, excluidos(texto), estados)
+            if alegacao_sem_ferramenta(resposta, calls_auditoria, numero in self.pendencias, estados):
                 auditoria["alucinacao_corrigida"] = resposta
                 messages.extend([{"role": "assistant", "content": resposta}, {"role": "user", "content": CORRECAO}])
-                resposta = self._rodar(messages, turno, calls_auditoria, numero)
-                if alegacao_sem_ferramenta(resposta, calls_auditoria, numero in self.pendencias):
+                resposta = self._rodar(messages, turno, calls_auditoria, numero, excluidos(texto), estados)
+                if alegacao_sem_ferramenta(resposta, calls_auditoria, numero in self.pendencias, estados):
                     resposta = NADA_FEITO
             if not resposta or not resposta.strip():
                 recusas = [x.get("motivo") for x in calls_auditoria if not x.get("permitido") and x.get("motivo")]
@@ -123,7 +198,36 @@ class Orquestrador:
         auditoria.update({"entendido": "; ".join(entendidos) or "conversa sem ação", "ferramentas": calls_auditoria, "resposta": resposta, "duracao_ms": int((time.monotonic() - inicio) * 1000)})
         self.auditoria.registrar(auditoria)
 
-    def _rodar(self, messages, turno, calls_auditoria, numero):
+    def _estado_atual(self):
+        """Foto da estufa para o prompt: dispositivos e modo. Sensores vêm sempre da ferramenta, com o valor do momento."""
+        from .ha import DISPOSITIVOS
+        linhas, estados = [], {}
+        for nome, entidade in DISPOSITIVOS.items():
+            try:
+                estados[nome] = ROTULOS.get(self.ha.estado(entidade)["state"], "desconhecido")
+            except Exception:
+                estados[nome] = "indisponível"
+            linhas.append(f"- {nome.capitalize()}: {estados[nome]}")
+        try:
+            linhas.append(f"- Modo: {self.ha.estado('select.estufa_modo')['state']}")
+        except Exception:
+            linhas.append("- Modo: indisponível")
+        conhecidos = {k: v for k, v in estados.items() if v in ("ligado", "desligado")}
+        return "\n".join(linhas), conhecidos or None
+
+    def _executar(self, nome, args, numero, proibidos, estados):
+        """Regras no código antes da ferramenta: exceções do usuário e o que já está como foi pedido."""
+        if nome == "controlar_dispositivo" and isinstance(args, dict) and args.get("nome") in estados | proibidos:
+            alvo, acao = args["nome"], args.get("acao")
+            if acao in proibidos.get(alvo, ()):
+                # o modelo de 3B às vezes mexe no que o usuário mandou deixar
+                return {"permitido": False, "motivo": "o usuário pediu para não mexer", "resultado": f"não mexi: o usuário pediu para deixar {alvo} como está"}
+            if estados.get(alvo) == ("ligado" if acao == "ligar" else "desligado") and "minutos" not in args:
+                return {"permitido": True, "resultado": f"já estava: {alvo} {acao.removesuffix('r')}d{'a' if alvo in ('luz', 'bomba') else 'o'}"}
+        return self.ferramentas.executar(nome, args, numero)
+
+    def _rodar(self, messages, turno, calls_auditoria, numero, proibidos=None, estados=None):
+        proibidos, estados = proibidos or {}, estados or {}
         resposta = ""
         for _ in range(self.config.agente_max_iteracoes):
             resposta, chamadas = self.modelo.chat(messages, self.ferramentas.esquemas)
@@ -132,6 +236,7 @@ class Orquestrador:
             pedido_ferramentas = {"role": "assistant", "content": resposta, "tool_calls": chamadas}
             messages.append(pedido_ferramentas)
             turno.append(pedido_ferramentas)
+            lote, vistos = [], set()
             for chamada in chamadas:
                 fn = chamada.get("function", {})
                 nome, args = fn.get("name", ""), fn.get("arguments", {})
@@ -140,11 +245,21 @@ class Orquestrador:
                         args = json.loads(args)
                     except json.JSONDecodeError:
                         args = None
-                saida = self.ferramentas.executar(nome, args, numero)
+                chave = (nome, json.dumps(args, sort_keys=True, default=str))
+                if chave in vistos:
+                    continue  # o modelo às vezes repete a mesma ação no mesmo pedido
+                vistos.add(chave)
+                saida = self._executar(nome, args, numero, proibidos, estados)
                 calls_auditoria.append({"nome": nome, "args": args, **saida})
+                lote.append((nome, args, saida))
                 retorno = {"role": "tool", "tool_name": nome, "content": json.dumps(saida, ensure_ascii=False)}
                 messages.append(retorno)
                 turno.append(retorno)
-                if saida.get("resultado") == "aguardando confirmação":
-                    return f"Confirma ligar a bomba por {self.pendencias[numero]['minutos']} min? Responda SIM"
+            # as outras ações do pedido rodam antes de pedir a confirmação da bomba
+            if any(saida.get("resultado") == "aguardando confirmação" for _, _, saida in lote):
+                outros = resumo_de_acoes([x for x in lote if x[2].get("resultado") != "aguardando confirmação"])
+                return (outros + " " if outros else "") + f"Confirma ligar a bomba por {self.pendencias[numero]['minutos']} min? Responda SIM"
+            if all(nome in ("controlar_dispositivo", "mudar_modo") for nome, _, _ in lote):
+                # só ligar/desligar/modo: a resposta sai do que de fato aconteceu, sem o modelo reescrever
+                return resumo_de_acoes(lote)
         return resposta
