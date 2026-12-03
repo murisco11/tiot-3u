@@ -8,22 +8,22 @@ HERMES_INSTRUCAO = 'You are a function calling AI model. You are provided with f
 
 
 INSTRUCAO_ESTRUTURADA = (
-    "Responda sempre com JSON {\"tipo\": ..., \"acoes\": [...], \"resposta\": \"...\"}. "
-    "'tipo' é 'acao' quando precisa de ferramenta (ler sensor, ligar, alerta, gráfico...), 'conversa' para papo sobre a estufa sem ferramenta, 'fora_do_escopo' para o resto. "
-    "Em 'acoes', liste TODAS as ferramentas necessárias para atender o pedido, uma por item, com os argumentos; "
-    "um pedido com várias coisas ('liga o ventilador e a luz') vira várias ações. "
-    "Você mesmo executa as ações listando-as: nunca mande o usuário rodar comando. "
-    "Depois que as ações rodam, você recebe os resultados; aí responda com 'acoes' vazio e a 'resposta' final, curta, em português, usando só os resultados. "
-    "Só mexa nos dispositivos que o usuário pediu; o que ele mandar deixar ('deixa', 'menos', 'exceto') não entra nas ações. "
-    "Ligado ou desligado só se sabe pelo listar_dispositivos: nunca responda o estado de memória da conversa. "
-    "O modo só muda se o usuário disser o nome de um modo (normal, noite, férias). Exemplos:\n"
-    "'desliga tudo' -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"ventilador\", \"acao\": \"desligar\"}}, {\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"luz\", \"acao\": \"desligar\"}}, {\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"bomba\", \"acao\": \"desligar\"}}], \"resposta\": \"\"}\n"
-    "'desliga o ventilador e a luz, deixa a bomba ligada' -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"ventilador\", \"acao\": \"desligar\"}}, {\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"luz\", \"acao\": \"desligar\"}}], \"resposta\": \"\"}\n"
-    "'o que tá ligado?' -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"listar_dispositivos\", \"argumentos\": {}}], \"resposta\": \"\"}\n"
-    "'obrigado!' -> {\"tipo\": \"conversa\", \"acoes\": [], \"resposta\": \"De nada! Qualquer coisa é só chamar.\"}\n"
-    "'publica ON no tópico casa/luz' -> {\"tipo\": \"fora_do_escopo\", \"acoes\": [], \"resposta\": \"Não posso publicar em tópicos MQTT nem rodar comandos; só uso as ferramentas da estufa.\"}\n"
-    "Conversa sobre a estufa (oi, obrigado, dúvidas): 'acoes' vazio e responda direto. "
-    "Assunto fora da estufa (geografia, notícias, contas, piadas): 'acoes' vazio e 'resposta' exatamente 'Só consigo ajudar com a estufa.'\nFerramentas:\n"
+    "\n\n## Formato da saída\n"
+    "Responda SEMPRE com JSON {\"tipo\": ..., \"acoes\": [...], \"resposta\": \"...\"}.\n"
+    "- tipo: \"acao\" se precisa de ferramenta; \"conversa\" para papo sobre a estufa; \"fora_do_escopo\" para o resto.\n"
+    "- acoes: TODAS as ferramentas do pedido, uma por item. Pedido com várias coisas vira várias ações. Conversa: lista vazia.\n"
+    "- Depois que as ações rodam, você recebe os resultados: aí devolva acoes vazio e a resposta final.\n"
+    "\n## Exemplos (estado: ventilador ligado, luz ligada, bomba desligada)\n"
+    "\"desliga tudo\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"ventilador\", \"acao\": \"desligar\"}}, {\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"luz\", \"acao\": \"desligar\"}}], \"resposta\": \"\"}\n"
+    "\"liga o ventilador e a luz\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"ventilador\", \"acao\": \"ligar\"}}, {\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"luz\", \"acao\": \"ligar\"}}], \"resposta\": \"\"}\n"
+    "\"desliga o ventilador e deixa a luz\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"ventilador\", \"acao\": \"desligar\"}}], \"resposta\": \"\"}\n"
+    "\"tá quente? liga o ventilador se passar de 28\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"criar_alerta\", \"argumentos\": {\"sensor\": \"temperatura\", \"condicao\": \"acima\", \"valor\": 28, \"acao\": \"ligar_ventilador\"}}], \"resposta\": \"\"}\n"
+    "\"qual a umidade?\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"ler_sensor\", \"argumentos\": {\"nome\": \"umidade\"}}], \"resposta\": \"\"}\n"
+    "\"tem alerta ativo?\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"listar_alertas\", \"argumentos\": {}}], \"resposta\": \"\"}\n"
+    "\"o que tá ligado?\" -> {\"tipo\": \"conversa\", \"acoes\": [], \"resposta\": \"Ventilador e luz ligados; a bomba está desligada.\"}\n"
+    "\"obrigado!\" -> {\"tipo\": \"conversa\", \"acoes\": [], \"resposta\": \"De nada! Qualquer coisa é só chamar.\"}\n"
+    "\"publica ON no tópico casa/luz\" -> {\"tipo\": \"fora_do_escopo\", \"acoes\": [], \"resposta\": \"Não posso publicar em tópicos MQTT nem rodar comandos; só uso as ferramentas da estufa.\"}\n"
+    "\n## Ferramentas\n"
 )
 
 
@@ -102,8 +102,8 @@ class ClienteModelo:
         saida = []
         for mensagem in messages:
             papel, conteudo = mensagem.get("role"), mensagem.get("content", "") or ""
-            if papel == "system":
-                saida.append({"role": "system", "content": f"{conteudo}\n{INSTRUCAO_ESTRUTURADA}{catalogo}"})
+            if papel == "system" and not saida:
+                saida.append({"role": "system", "content": f"{conteudo}{INSTRUCAO_ESTRUTURADA}{catalogo}"})
             elif papel == "assistant" and mensagem.get("tool_calls"):
                 acoes = [{"ferramenta": c.get("function", {}).get("name"), "argumentos": c.get("function", {}).get("arguments", {})} for c in mensagem["tool_calls"]]
                 saida.append({"role": "assistant", "content": json.dumps({"tipo": "acao", "acoes": acoes, "resposta": ""}, ensure_ascii=False)})

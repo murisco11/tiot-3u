@@ -305,6 +305,10 @@ def test_recusa_com_negacao_nao_e_alucinacao():
     assert not alegacao_sem_ferramenta("Não liguei a luz porque é noite.", [], False)
     assert alegacao_sem_ferramenta("Ventilador ligado.", [], False)
     assert not alegacao_sem_ferramenta("O ventilador está ligado.", [{"nome": "listar_dispositivos"}], False)
+    estados = {"ventilador": "ligado", "luz": "desligado", "bomba": "desligado"}
+    assert not alegacao_sem_ferramenta("O ventilador está ligado e a luz desligada.", [], False, estados)
+    assert alegacao_sem_ferramenta("Bomba ligada por 3 minutos.", [], False, estados)
+    assert alegacao_sem_ferramenta("Liguei o ventilador.", [], False, estados)
 
 
 def test_historico_guarda_chamadas_de_ferramenta(tmp_path):
@@ -343,7 +347,7 @@ def test_bomba_nao_impede_as_outras_acoes(tmp_path):
     agent.processar({"de": "5584999999999", "texto": "liga a bomba e a luz"})
     assert (("estufa/dispositivo/luz/set", "ON"), {}) in mqtt.mensagens
     resposta = [x[0][1]["texto"] for x in mqtt.mensagens if x[0][0] == "bot/saida"][-1]
-    assert resposta.startswith("Feito: luz ligada.") and "Responda SIM" in resposta
+    assert resposta == "Pronto: luz ligada. Confirma ligar a bomba por 3 min? Responda SIM"
     assert pendencias["5584999999999"]["minutos"] == 3
 
 
@@ -362,10 +366,12 @@ def test_excecao_do_usuario_nunca_e_executada(tmp_path):
     assert excluidos("deixa a luz desligada") == {"luz": {"ligar"}}
     assert set(excluidos("liga tudo exceto as luzes e a bomba")) == {"luz", "bomba"}
     assert excluidos("liga o ventilador") == {}
-    desliga = lambda nome: {"function": {"name": "controlar_dispositivo", "arguments": {"nome": nome, "acao": "desligar"}}}
-    model = FakeModel([("", [desliga("luz"), desliga("bomba"), desliga("ventilador")]), ("Feito.", [])])
+    # no HA falso tudo está desligado
+    acao = lambda nome, a: {"function": {"name": "controlar_dispositivo", "arguments": {"nome": nome, "acao": a}}}
+    model = FakeModel([("", [acao("luz", "ligar"), acao("luz", "ligar"), acao("bomba", "desligar"), acao("ventilador", "ligar")])])
     agent, mqtt, _, audit, _, _ = setup(tmp_path, model)
-    agent.processar({"de": "5584999999999", "texto": "desliga tudo menos o ventilador"})
+    agent.processar({"de": "5584999999999", "texto": "liga a luz, desliga a bomba, menos o ventilador"})
     topicos = [x[0][0] for x in mqtt.mensagens]
-    assert "estufa/dispositivo/ventilador/set" not in topicos and "estufa/dispositivo/luz/set" in topicos
+    assert "estufa/dispositivo/ventilador/set" not in topicos and topicos.count("estufa/dispositivo/luz/set") == 1
+    assert "Pronto: luz ligada; bomba já estava desligada; ventilador: não mexi, como você pediu." in json.dumps(mqtt.mensagens, ensure_ascii=False)
     assert any(f["motivo"] == "o usuário pediu para não mexer" for f in audit.items[-1]["ferramentas"] if not f["permitido"])
