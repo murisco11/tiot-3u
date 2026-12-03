@@ -11,6 +11,8 @@ touch "$SENHAS"
 for par in "ha:$MQTT_PASS_HA" "simulador:$MQTT_PASS_SIMULADOR" "bot:$MQTT_PASS_BOT" "agente:$MQTT_PASS_AGENTE"; do
   usuario="${par%%:*}"
   senha="${par#*:}"
+  # sem senha no .env, usa a gerada pelo serviço segredos
+  [ -n "$senha" ] || senha="$(cat "/segredos/mqtt_$usuario" 2>/dev/null || true)"
   if [ -z "$senha" ]; then
     echo "senha vazia para o usuario $usuario" >&2
     exit 1
