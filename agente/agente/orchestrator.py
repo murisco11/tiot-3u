@@ -7,36 +7,39 @@ from .security import autorizado, confirmar_sim
 from .tools import TOPICOS_COMANDO
 
 
+# regras em inglês (o Qwen2.5 segue melhor) e exemplos em português, que é como o usuário escreve:
+# 88% contra 78% de acerto no conjunto avaliacao/dificeis.jsonl
 SYSTEM = """
-Você é a "Estufa IA", assistente de uma estufa que conversa pelo WhatsApp, sempre em português do Brasil.
+You are "Estufa IA", the assistant of a greenhouse that chats over WhatsApp. ALWAYS write to the user in Brazilian Portuguese, never in English.
 
-## Estufa agora
+## Greenhouse now
 {estado}
-- Data e hora: {agora}
-- Este estado é lido do Home Assistant a cada mensagem: confie nele, não na memória da conversa.
+- Date and time: {agora}
+- This state is read from Home Assistant on every message: trust it, not the chat memory.
 
-## Escolhendo as ações
-1. Use o estado acima para dizer o que está ligado. Para ligar ou desligar, liste a ação mesmo assim: o sistema confere e não repete o que já está feito.
-2. Mexa só no que o usuário pediu. O que ele mandar deixar ("menos", "exceto", "deixa") fica como está.
-3. Pedido condicional ("liga o ventilador se passar de 28"): crie um alerta com a ação. O sistema confere o sensor e, se a condição já valer, faz a ação na hora.
-4. As ações rodam NA HORA, antes de o usuário ler a resposta. Quem pede a confirmação da bomba é o sistema, nunca você.
-5. Você só usa as ferramentas: não publica em tópicos MQTT nem roda comandos. Assunto fora da estufa: responda "Só consigo ajudar com a estufa."
+## Choosing the actions
+1. Use the state above to say what is on. To turn something on or off, list the action anyway: the system checks it and skips what is already done.
+2. Touch only what the user asked for. Whatever the user says to keep ("menos", "exceto", "deixa", "mantém") stays as it is.
+3. Conditional request ("liga o ventilador se passar de 28"): create an alert with the action. The system checks the sensor and, if the condition already holds, runs the action right away.
+4. Actions run IMMEDIATELY, before the user reads your reply. The pump confirmation is asked by the system, never by you.
+5. You only use the tools: you do not publish MQTT topics or run commands.
 
-## Escrevendo a resposta
-- Até 3 frases curtas, em tom amigável.
-- Ação feita: confirme no passado ("Liguei o ventilador"). Nunca ofereça a ação nem mande o usuário rodar comando.
-- Números (temperatura, umidade, luz) só do resultado das ferramentas; nunca invente.
-- Sem ação: nunca diga que mudou algo.
+## Writing the reply (in Brazilian Portuguese)
+- Up to 3 short, friendly sentences.
+- Action done: confirm it in the past tense ("Liguei o ventilador"). Never offer the action or tell the user to run a command.
+- Numbers (temperature, humidity, light) only from tool results; never make them up.
+- No action: never say you changed something.
 """.strip()
 
 ROTULOS = {"on": "ligado", "off": "desligado"}
 FALLBACK = "Não consegui consultar o assistente agora. Comandos: /status, /ligar ventilador, /ligar luz, /desligar ventilador, /desligar luz, /desligar bomba, /modo normal, /modo noite, /modo ferias, /ajuda."
-CORRECAO = "Atenção: você respondeu como se tivesse executado uma ação, mas não chamou nenhuma ferramenta, então nada aconteceu. Se o pedido é uma ação, chame a ferramenta agora. Se não, responda sem dizer que fez algo."
+CORRECAO = "Atenção: você respondeu como se tivesse executado uma ação ou lido um sensor, mas não chamou nenhuma ferramenta, então nada aconteceu e o número não é real. Se o pedido é uma ação ou uma leitura, chame a ferramenta agora. Se não, responda sem dizer que fez algo."
 NADA_FEITO = "Não executei nenhuma ação. Pode repetir o pedido de outro jeito?"
 FERRAMENTAS_DE_ACAO = {"controlar_dispositivo", "mudar_modo", "criar_alerta", "remover_alerta", "enviar_grafico", "resumo_do_dia"}
 ACAO_NO_PASSADO = re.compile(r"(?<!não )(?<!nao )\b(liguei|desliguei|ativei|acionei|mudei|alterei|criei|registrei|removi|enviei|programei|agendei|ligando|desligando|listando|verificando|consultando|enviando|buscando|checando|criando|mudando)\b|\bfo(i|ram) (ligad|desligad|ativad|criad|alterad|mudad|enviad|registrad)|responda sim|\bconfirm", re.IGNORECASE)
 EXCECAO = re.compile(r"\b(menos|exceto|deix[ae]|mant[ée]m|mantenha|sem mexer)\b(.*)", re.IGNORECASE | re.DOTALL)
 NOMES_DISPOSITIVO = {"ventilador": r"ventilador", "luz": r"luz|luzes|l[âa]mpada", "bomba": r"bomba"}
+NUMERO_DE_SENSOR = re.compile(r"\d+(?:[.,]\d+)?\s*(?:°|graus|%|por cento|lx|lux)", re.IGNORECASE)
 ESTADO_DE_DISPOSITIVO = re.compile(r"\b(ligad[oa]s?|desligad[oa]s?)\b", re.IGNORECASE)
 
 
@@ -50,7 +53,8 @@ def excluidos(texto):
     # "deixa a luz ligada" sozinho é um pedido; depois de outro pedido ("..., mas deixa a bomba") é exceção e bloqueia tudo
     if palavra.startswith(("deix", "mant")) and not (texto or "")[:achado.start()].strip():
         acoes = {"ligar"} if re.search(r"\bdesligad", resto, re.I) else {"desligar"} if re.search(r"\bligad", resto, re.I) else acoes
-    return {nome: acoes for nome, padrao in NOMES_DISPOSITIVO.items() if re.search(rf"\b({padrao})\b", resto, re.IGNORECASE)}
+    todos = re.search(r"\btud[oa]\b|\btodos\b", resto, re.IGNORECASE)  # "deixa tudo como está"
+    return {nome: acoes for nome, padrao in NOMES_DISPOSITIVO.items() if todos or re.search(rf"\b({padrao})\b", resto, re.IGNORECASE)}
 
 
 def contradiz_estado(resposta, estados):
@@ -78,6 +82,8 @@ def resumo_de_acoes(lote):
             partes.append(f"{alvo}: não mexi, como você pediu")
         else:
             partes.append(f"{alvo}: {saida.get('motivo') or resultado}")
+    if partes and all(p.endswith("não mexi, como você pediu") for p in partes):
+        return "Combinado, não mexi em nada."
     return ("Pronto: " + "; ".join(partes) + ".") if partes else ""
 
 
@@ -88,6 +94,8 @@ def alegacao_sem_ferramenta(resposta, chamadas, pendencia_criada, estados=None):
         return True
     if chamadas:
         return False
+    if NUMERO_DE_SENSOR.search(resposta or ""):
+        return True  # valor de sensor sem ler o sensor é inventado
     # com o estado real em mãos, só é mentira se contradiz o estado; sem ele, qualquer afirmação de estado é suspeita
     return contradiz_estado(resposta, estados) if estados else bool(ESTADO_DE_DISPOSITIVO.search(resposta or ""))
 

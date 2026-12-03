@@ -6,7 +6,7 @@ from agente.security import autorizado, confirmar_sim
 from agente.model import ClienteModelo
 from agente.history import estatisticas
 from agente.tools import RegistroFerramentas
-from agente.orchestrator import Orquestrador, FALLBACK, NADA_FEITO, alegacao_sem_ferramenta, excluidos
+from agente.orchestrator import Orquestrador, FALLBACK, NADA_FEITO, alegacao_sem_ferramenta, excluidos, resumo_de_acoes
 
 
 class FalsoMQTT:
@@ -359,6 +359,13 @@ def test_alerta_com_condicao_ja_valendo_executa_agora(tmp_path):
     assert "condição já vale agora" in resultado["resultado"]
 
 
+def test_numero_de_sensor_sem_ler_e_inventado():
+    assert alegacao_sem_ferramenta("A temperatura atual é de 26 °C.", [], False, {"luz": "ligado"})
+    assert alegacao_sem_ferramenta("A umidade está em 45%.", [], False)
+    assert not alegacao_sem_ferramenta("A umidade está em 45%.", [{"nome": "ler_sensor"}], False)
+    assert not alegacao_sem_ferramenta("Ventilador ligado; bomba desligada.", [], False, {"ventilador": "ligado", "bomba": "desligado"})
+
+
 def test_excecao_do_usuario_nunca_e_executada(tmp_path):
     assert excluidos("desliga tudo menos o ventilador") == {"ventilador": {"ligar", "desligar"}}
     assert excluidos("desliga o ventilador e a luz mas deixa a bomba ligada") == {"bomba": {"ligar", "desligar"}}
@@ -366,6 +373,8 @@ def test_excecao_do_usuario_nunca_e_executada(tmp_path):
     assert excluidos("deixa a luz desligada") == {"luz": {"ligar"}}
     assert set(excluidos("liga tudo exceto as luzes e a bomba")) == {"luz", "bomba"}
     assert excluidos("liga o ventilador") == {}
+    assert set(excluidos("deixa tudo como está")) == {"ventilador", "luz", "bomba"}
+    assert resumo_de_acoes([("controlar_dispositivo", {"nome": "luz"}, {"permitido": False, "motivo": "o usuário pediu para não mexer"})]) == "Combinado, não mexi em nada."
     # no HA falso tudo está desligado
     acao = lambda nome, a: {"function": {"name": "controlar_dispositivo", "arguments": {"nome": nome, "acao": a}}}
     model = FakeModel([("", [acao("luz", "ligar"), acao("luz", "ligar"), acao("bomba", "desligar"), acao("ventilador", "ligar")])])

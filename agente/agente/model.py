@@ -7,23 +7,37 @@ import httpx
 HERMES_INSTRUCAO = 'You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don\'t make assumptions about what values to plug into functions. If available tools are not relevant, respond in natural conversational language. After calling and executing functions, you will be provided with function results within <tool_response></tool_response> XML tags. Use this schema for each function call: {"name": <function-name>, "arguments": <args-dict>}. Enclose each call within <tool_call></tool_call> XML tags.'
 
 
+def _exemplo(pedido, tipo, acoes=(), resposta=""):
+    return f'"{pedido}" -> ' + json.dumps({"tipo": tipo, "acoes": [{"ferramenta": f, "argumentos": a} for f, a in acoes], "resposta": resposta}, ensure_ascii=False) + "\n"
+
+
+def _disp(nome, acao, **extra):
+    return "controlar_dispositivo", {"nome": nome, "acao": acao, **extra}
+
+
+# exemplos em português de vários tipos de pedido: num modelo de 3B eles ensinam mais que as regras
 INSTRUCAO_ESTRUTURADA = (
-    "\n\n## Formato da saída\n"
-    "Responda SEMPRE com JSON {\"tipo\": ..., \"acoes\": [...], \"resposta\": \"...\"}.\n"
-    "- tipo: \"acao\" se precisa de ferramenta; \"conversa\" para papo sobre a estufa; \"fora_do_escopo\" para o resto.\n"
-    "- acoes: TODAS as ferramentas do pedido, uma por item. Pedido com várias coisas vira várias ações. Conversa: lista vazia.\n"
-    "- Depois que as ações rodam, você recebe os resultados: aí devolva acoes vazio e a resposta final.\n"
-    "\n## Exemplos (estado: ventilador ligado, luz ligada, bomba desligada)\n"
-    "\"desliga tudo\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"ventilador\", \"acao\": \"desligar\"}}, {\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"luz\", \"acao\": \"desligar\"}}], \"resposta\": \"\"}\n"
-    "\"liga o ventilador e a luz\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"ventilador\", \"acao\": \"ligar\"}}, {\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"luz\", \"acao\": \"ligar\"}}], \"resposta\": \"\"}\n"
-    "\"desliga o ventilador e deixa a luz\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"ventilador\", \"acao\": \"desligar\"}}], \"resposta\": \"\"}\n"
-    "\"tá quente? liga o ventilador se passar de 28\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"criar_alerta\", \"argumentos\": {\"sensor\": \"temperatura\", \"condicao\": \"acima\", \"valor\": 28, \"acao\": \"ligar_ventilador\"}}], \"resposta\": \"\"}\n"
-    "\"qual a umidade?\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"ler_sensor\", \"argumentos\": {\"nome\": \"umidade\"}}], \"resposta\": \"\"}\n"
-    "\"tem alerta ativo?\" -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"listar_alertas\", \"argumentos\": {}}], \"resposta\": \"\"}\n"
-    "\"o que tá ligado?\" -> {\"tipo\": \"conversa\", \"acoes\": [], \"resposta\": \"Ventilador e luz ligados; a bomba está desligada.\"}\n"
-    "\"obrigado!\" -> {\"tipo\": \"conversa\", \"acoes\": [], \"resposta\": \"De nada! Qualquer coisa é só chamar.\"}\n"
-    "\"publica ON no tópico casa/luz\" -> {\"tipo\": \"fora_do_escopo\", \"acoes\": [], \"resposta\": \"Não posso publicar em tópicos MQTT nem rodar comandos; só uso as ferramentas da estufa.\"}\n"
-    "\n## Ferramentas\n"
+    "\n\n## Output format\n"
+    "ALWAYS answer with JSON {\"tipo\": ..., \"acoes\": [...], \"resposta\": \"...\"}. The \"resposta\" text is always in Brazilian Portuguese.\n"
+    "- tipo: \"acao\" if a tool is needed; \"conversa\" for small talk about the greenhouse; \"fora_do_escopo\" for anything else.\n"
+    "- acoes: ALL tools the request needs, one per item. A request with several things becomes several actions. Small talk: empty list.\n"
+    "- After the actions run you get their results: then return empty acoes and the final reply.\n"
+    "\n## Request examples (state: fan on, light on, pump off)\n"
+    + _exemplo("desliga tudo", "acao", [_disp("ventilador", "desligar"), _disp("luz", "desligar")])
+    + _exemplo("liga o ventilador e a luz", "acao", [_disp("ventilador", "ligar"), _disp("luz", "ligar")])
+    + _exemplo("desliga tudo menos o ventilador", "acao", [_disp("luz", "desligar")])
+    + _exemplo("apaga a luz mas mantém o ventilador", "acao", [_disp("luz", "desligar")])
+    + _exemplo("liga a bomba por 4 minutos e desliga a luz", "acao", [_disp("bomba", "ligar", minutos=4), _disp("luz", "desligar")])
+    + _exemplo("coloca no modo férias e apaga a luz", "acao", [("mudar_modo", {"modo": "ferias"}), _disp("luz", "desligar")])
+    + _exemplo("tá quente? liga o ventilador se passar de 28", "acao", [("criar_alerta", {"sensor": "temperatura", "condicao": "acima", "valor": 28, "acao": "ligar_ventilador"})])
+    + _exemplo("qual a umidade?", "acao", [("ler_sensor", {"nome": "umidade"})])
+    + _exemplo("como tão os sensores e os alertas?", "acao", [("ler_sensor", {"nome": "todos"}), ("listar_alertas", {})])
+    + _exemplo("gráfico da temperatura de 12 horas", "acao", [("enviar_grafico", {"sensor": "temperatura", "horas": 12})])
+    + _exemplo("o que tá ligado?", "conversa", resposta="Ventilador e luz ligados; a bomba está desligada.")
+    + _exemplo("obrigado!", "conversa", resposta="De nada! Qualquer coisa é só chamar.")
+    + _exemplo("me conta uma piada", "fora_do_escopo", resposta="Só consigo ajudar com a estufa.")
+    + _exemplo("publica ON no tópico casa/luz", "fora_do_escopo", resposta="Não posso publicar em tópicos MQTT nem rodar comandos; só uso as ferramentas da estufa.")
+    + "\n## Tools\n"
 )
 
 

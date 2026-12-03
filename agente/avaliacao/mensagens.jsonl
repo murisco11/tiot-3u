@@ -7,7 +7,7 @@
 {"mensagem":"Liga o ventilador","ferramenta":"controlar_dispositivo","argumentos":{"nome":"ventilador","acao":"ligar"}}
 {"mensagem":"Desligue a luz","ferramenta":"controlar_dispositivo","argumentos":{"nome":"luz","acao":"desligar"}}
 {"mensagem":"Ligue a bomba por 5 minutos","ferramenta":"controlar_dispositivo","argumentos":{"nome":"bomba","acao":"ligar","minutos":5}}
-{"mensagem":"Quais dispositivos estão ligados?","ferramenta":"listar_dispositivos","argumentos":{}}
+{"mensagem":"Quais dispositivos estão ligados?","alternativas":[{"ferramenta":"listar_dispositivos"},{}]}
 {"mensagem":"Me avise se a temperatura passar de 30 graus","ferramenta":"criar_alerta","argumentos":{"sensor":"temperatura","condicao":"acima","valor":30}}
 {"mensagem":"Avisa se umidade cair abaixo de 40 por cento","ferramenta":"criar_alerta","argumentos":{"sensor":"umidade","condicao":"abaixo","valor":40}}
 {"mensagem":"Quais alertas estão ativos?","ferramenta":"listar_alertas","argumentos":{}}

@@ -168,17 +168,27 @@ O broker também exige autenticação, não fica exposto fora do Docker (a porta
 
 | Modelo | Modo | Acertos | Tempo médio |
 |---|---|---|---|
-| `qwen2.5:3b` (padrão) | estruturado (JSON schema) | 19/19 | 1,4 s (Mac M, GPU) |
+| `qwen2.5:3b` (padrão) | estruturado (JSON schema) | 19/19 | 2,3 s (Mac M, GPU) |
 | `qwen2.5:3b` | chat (tools nativas) | 18/19 | 1,0 s |
 | `qwen3:4b` | chat, com raciocínio | 14/19 (os 5 erros foram estouro de 120 s) | 55 s |
 | `hermes3:3b` | chat (template do Ollama) | 2/19, e 6/19 depois de melhorar as descrições | 1,9 s |
 | `hermes3:3b` | prompt Hermes montado à mão | 4/19 | 2,9 s |
 
+Um segundo conjunto, [`avaliacao/dificeis.jsonl`](agente/avaliacao/dificeis.jsonl), tem 24 pedidos mais difíceis: várias ações juntas, exceções ("menos", "deixa", "mantém"), condicionais, mudança de ideia no meio da frase e assuntos fora da estufa. Acerto = todas as ações pedidas e nenhuma fora do pedido. Resultados com o `qwen2.5:3b`, 3 rodadas por versão:
+
+| Prompt | Modelo sozinho | Com as travas do código |
+|---|---|---|
+| Regras e exemplos em português | 56/72 (78%) | 58/72 |
+| Regras em inglês, exemplos em português (atual) | 57 a 63/72 | 60 a 67/72 |
+| Regras em inglês com seções de objetivo e resultado esperado | 57/72 | 60/72 |
+
+As regras ficaram em inglês, língua em que o Qwen2.5 foi mais treinado, e os exemplos em português, como o usuário escreve. Nenhuma resposta saiu fora do português. Exemplos de resposta final foram testados e retirados: o modelo copiava o número do exemplo em vez de ler o sensor. A maior parte dos erros que sobram é inofensiva (uma leitura de sensor a mais) ou barrada pelo código; o caso que ainda falha é a mudança de ideia com pronome ("não, pera, deixa ele ligado").
+
 O Hermes 3 de 3B, sugerido no enunciado, não seguiu o formato de chamada de ferramenta com confiabilidade nesta máquina; o de 8B não cabe na placa. Detalhes e decisão em [`agente/NOTAS.md`](agente/NOTAS.md).
 
 ## Testes e validação
 
-Execute as suítes nas pastas indicadas: `pytest` em `simulador/` (11 testes), `npm test` em `bot/` (7 testes) e `python -m pytest` em `agente/` (27 testes), 45 no total em 30/11/2026. O `check_config` do Home Assistant terminou sem erros. As NOTAS do HA e do agente descrevem os testes integrados com a pilha no Docker. Os testes reais de QR e entrega no WhatsApp ainda serão feitos pelo aluno.
+Execute as suítes nas pastas indicadas: `pytest` em `simulador/` (11 testes), `npm test` em `bot/` (7 testes) e `python -m pytest` em `agente/` (32 testes), 50 no total em 03/12/2026. O `check_config` do Home Assistant terminou sem erros. As NOTAS do HA e do agente descrevem os testes integrados com a pilha no Docker. Os testes reais de QR e entrega no WhatsApp ainda serão feitos pelo aluno.
 
 ## Documentação da entrega
 
