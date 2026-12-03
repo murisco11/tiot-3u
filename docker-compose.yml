@@ -5,7 +5,7 @@ services:
     image: eclipse-mosquitto:2
     entrypoint: ["sh", "/iniciar.sh"]
     ports:
-      - "1883:1883"
+      - "127.0.0.1:1883:1883" # só esta máquina; os containers usam a rede interna
     environment:
       MQTT_PASS_HA: ${MQTT_PASS_HA:?defina MQTT_PASS_HA no .env}
       MQTT_PASS_SIMULADOR: ${MQTT_PASS_SIMULADOR:?defina MQTT_PASS_SIMULADOR no .env}
@@ -18,14 +18,13 @@ services:
     restart: unless-stopped
 
   homeassistant:
-    image: ghcr.io/home-assistant/home-assistant:stable
+    image: ghcr.io/home-assistant/home-assistant:2026.11.3 # versão fixa: "stable" pode mudar e quebrar a config
     ports:
       - "8123:8123"
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
     volumes:
       - ./homeassistant/config:/config
-      - ha-dados:/data
     depends_on:
       - mosquitto
     restart: unless-stopped
@@ -73,6 +72,15 @@ services:
       - homeassistant
     restart: unless-stopped
 
+  ollama:
+    # opcional: docker compose --profile ollama up -d e OLLAMA_URL=http://ollama:11434 no .env
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    entrypoint: ["sh", "-c", "ollama serve & sleep 5 && ollama pull ${OLLAMA_MODEL:-qwen2.5:3b}; wait"]
+    volumes:
+      - ollama-dados:/root/.ollama
+    restart: unless-stopped
+
   bot:
     build: ./bot
     environment:
@@ -93,5 +101,5 @@ services:
 
 volumes:
   mosquitto-dados:
-  ha-dados:
   bot-sessao:
+  ollama-dados:
