@@ -1,4 +1,5 @@
 import json
+import logging
 import threading
 import time
 import queue
@@ -15,6 +16,7 @@ from .orchestrator import Orquestrador
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     config = Config()
     mqtt = ClienteMQTT(config)
     ha = ClienteHA(config.ha_url, config.ha_token)
@@ -51,7 +53,7 @@ def main():
             elif msg.topic.startswith("estufa/sensor/") and msg.topic.rsplit("/", 1)[-1] in ("temperatura", "umidade"):
                 alertas.avaliar(msg.topic.rsplit("/", 1)[-1], float(msg.payload))
         except Exception:
-            pass
+            logging.exception("mensagem MQTT descartada em %s: %r", msg.topic, msg.payload[:200])
 
     mqtt.client.on_message = on_message
     mqtt.conectar()
