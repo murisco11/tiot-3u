@@ -32,7 +32,7 @@ def log(texto):
 def esperar_ha(http):
     for _ in range(180):
         try:
-            if http.get(f"{HA}/api/onboarding").status_code == 200:
+            if http.get(f"{HA}/api/").status_code in (200, 401):
                 return
         except httpx.HTTPError:
             pass
@@ -47,7 +47,9 @@ def token_por_codigo(http, codigo):
 
 
 def entrar(http):
-    passos = {p["step"]: p["done"] for p in http.get(f"{HA}/api/onboarding").json()}
+    r = http.get(f"{HA}/api/onboarding")
+    # depois do onboarding completo o HA remove esse endpoint (404)
+    passos = {p["step"]: p["done"] for p in r.json()} if r.status_code == 200 else {"user": True}
     if not passos.get("user"):
         r = http.post(f"{HA}/api/onboarding/users", json={"client_id": CLIENT_ID, "name": "Administrador", "username": USUARIO, "password": SENHA, "language": "pt-BR"})
         r.raise_for_status()
