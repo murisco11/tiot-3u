@@ -2,6 +2,8 @@
 
 ## Primeiro uso
 
+O serviço `ha-setup` do compose (`homeassistant/setup/configurar.py`) faz os passos 2 a 5 sozinho na primeira subida. O passo a passo abaixo vale para quem preferir configurar à mão.
+
 1. Inicie o stack do projeto e abra o Home Assistant em `http://localhost:8123`.
 2. Conclua o onboarding e crie a conta administradora.
 3. Em **Configurações > Dispositivos e serviços**, adicione a integração **MQTT**. Use host `mosquitto`, porta `1883`, usuário `ha` e a senha `MQTT_PASS_HA` definida no `.env` da raiz.

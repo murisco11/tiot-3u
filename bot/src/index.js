@@ -1,8 +1,9 @@
 import 'dotenv/config'
-import { Client, LocalAuth, MessageMedia } from 'whatsapp-web.js'
+import whatsapp from 'whatsapp-web.js' // CommonJS: não aceita import nomeado no Node
 import mqtt from 'mqtt'
 import qrcode from 'qrcode-terminal'
 import { buildIncoming, createRateLimiter, createSendQueue, decideMessage, INVISIBLE_MARKER, isAuthorized, maskedNumber, normalizeNumber, parseAuthorizedNumbers, validateOutgoing } from './core.js'
+const { Client, LocalAuth, MessageMedia } = whatsapp
 
 const mode = process.env.WHATSAPP_MODO || 'self'
 const authorized = parseAuthorizedNumbers(process.env.NUMEROS_AUTORIZADOS)

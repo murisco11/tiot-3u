@@ -38,7 +38,7 @@ Mosquitto com usuário e senha obrigatórios e ACL por usuário (`mosquitto/conf
 
 A ACL é a segunda barreira da allowlist de ações: mesmo que o código do agente erre, o broker recusa publicação fora dos tópicos dele.
 
-Dentro do compose o broker é `mosquitto:1883`; de fora dele, `localhost:1883`.
+Dentro do compose o broker é `mosquitto:1883`. A porta não é publicada no host; para acessar de fora, adicione `ports: ["127.0.0.1:1883:1883"]` ao serviço `mosquitto` e use `localhost:1883`.
 
 ## 4. Tópicos MQTT
 

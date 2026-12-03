@@ -2,6 +2,25 @@
 
 Gêmeo digital de uma estufa, com sensores e atuadores simulados, Home Assistant, alertas pelo WhatsApp e agente de linguagem local no Ollama.
 
+## Quickstart
+
+Só precisa do [Docker Desktop](https://www.docker.com/products/docker-desktop/) aberto.
+
+```bash
+git clone https://github.com/murisco11/tiot-3u.git
+cd tiot-3u
+docker compose up -d --build
+```
+
+A primeira subida leva alguns minutos (baixa as imagens e o modelo). Depois:
+
+1. Pegue a senha do painel: `docker compose logs ha-setup`
+2. Abra `http://localhost:8123` e entre com o usuário `admin`.
+3. Converse com o agente pelo terminal: `docker compose exec -it agente python -m agente.console`. Se ele responder só com a lista de comandos, o modelo ainda está baixando (`docker compose logs -f ollama`).
+4. Para usar o WhatsApp, siga [Como rodar](#como-rodar-um-comando).
+
+Para parar: `docker compose down`.
+
 ## Arquitetura
 
 ```mermaid
@@ -37,22 +56,31 @@ O simulador representa a placa e a física da estufa. Mosquitto transporta estad
 
 ## Requisitos
 
-- Windows 11 com Docker Desktop e Docker Compose.
-- Ollama instalado no Windows e modelo `qwen2.5:3b` baixado.
-- 16 GB de RAM recomendados para o ambiente usado na avaliação. A máquina avaliada tem RTX 2050 de 4 GB; GPU é opcional, mas a resposta pode ficar mais lenta sem aceleração.
-- Espaço para imagens dos containers, dados do Home Assistant e modelo local.
+- Docker Desktop (Windows, Mac ou Linux) com Docker Compose. Mais nada precisa ser instalado.
+- 8 GB de RAM livres para o modelo local, e cerca de 6 GB de disco para imagens e modelo.
+- GPU é opcional. O Ollama do compose roda na CPU; a máquina usada na avaliação tem RTX 2050 de 4 GB e usa o Ollama nativo do Windows (veja abaixo).
 
-## Instalação
+## Como rodar (um comando)
 
-1. Clone o repositório e entre na pasta `tiot`.
-2. Copie `.env.example` para `.env`. Troque as quatro senhas MQTT por valores fortes e preencha `NUMEROS_AUTORIZADOS` com o número em dígitos, incluindo DDI e DDD. Para o modo de conversa consigo mesmo, use o próprio número autorizado.
-3. No terminal do Windows, execute `ollama pull qwen2.5:3b`.
-4. Inicie broker, Home Assistant, simulador, agente e bot: `docker compose up -d --build`.
-5. Abra `http://localhost:8123`, conclua o onboarding e crie a conta administradora.
-6. Em **Configurações > Dispositivos e serviços**, adicione a integração **MQTT** com host `mosquitto`, porta `1883`, usuário `ha` e a senha definida em `MQTT_PASS_HA` no `.env`.
-7. Reinicie o Home Assistant uma vez (**Configurações > Sistema > Reiniciar** ou `docker compose restart homeassistant`). Essa reinicialização é necessária para carregar a assinatura MQTT dos comandos com `/`.
-8. No perfil do usuário do Home Assistant, crie um token de acesso de longa duração, coloque-o em `HA_TOKEN` no `.env` e suba o agente: `docker compose up -d agente`.
-9. Veja o QR executando `docker compose logs -f bot`. No WhatsApp do número autorizado, abra **Aparelhos conectados** e leia o QR. A sessão fica no volume persistente `bot-sessao`. O teste com WhatsApp real e a leitura do QR serão feitos pelo aluno.
+```bash
+docker compose up -d --build
+```
+
+Na primeira vez, o compose baixa as imagens e o modelo `qwen2.5:3b` (alguns minutos) e faz sozinho o que antes era manual:
+
+- gera senhas aleatórias para o broker e para o painel, guardadas no volume `segredos` (nada de senha no repositório);
+- cria a conta do Home Assistant, adiciona a integração MQTT, gera o token do agente e reinicia o HA uma vez.
+
+Depois disso:
+
+- **Painel:** `http://localhost:8123`. Usuário e senha aparecem em `docker compose logs ha-setup`.
+- **Conversar com o agente sem WhatsApp:** `docker compose exec -it agente python -m agente.console`. O modelo pode levar alguns segundos no primeiro pedido; acompanhe o download com `docker compose logs -f ollama`.
+- **WhatsApp:** copie `.env.example` para `.env`, preencha `NUMEROS_AUTORIZADOS` com o número em dígitos (DDI e DDD) e rode `docker compose up -d` de novo. Leia o QR em `docker compose logs -f bot` (WhatsApp > **Aparelhos conectados**). A sessão fica no volume `bot-sessao`.
+- **Parar:** `docker compose down`. Para apagar tudo, inclusive senhas, histórico e modelo: `docker compose down -v`.
+
+O `.env` é opcional e só serve para mudar os padrões de `.env.example`. Para usar o Ollama instalado no Windows com GPU, rode `ollama pull qwen2.5:3b` no Windows e ponha `OLLAMA_URL=http://host.docker.internal:11434` no `.env`.
+
+Se o Home Assistant já tinha sido configurado à mão (instalação antiga), o `ha-setup` não mexe nele: crie o token de longa duração no perfil do usuário e coloque em `HA_TOKEN` no `.env`.
 
 ## Como usar
 
@@ -112,7 +140,7 @@ Selecione a view **Simulação** e escolha `normal`, `onda_calor`, `seca` ou `fa
 | Auditoria | Cada evento vai para `agente/dados/auditoria.jsonl` e `agente/auditoria`, exibido no dashboard. O telefone aparece mascarado no painel. |
 | Fallback | Regras fixas e comandos `/` rodam no HA sem LLM; se Ollama falhar, o agente informa os comandos disponíveis. |
 
-O broker também exige autenticação e tem ACL por usuário/serviço em `mosquitto/config/acl`, restringindo publicação e leitura por tópico. O agente inclui uma trava contra resposta inventada: se disser que executou algo sem chamar uma ferramenta de ação, tenta corrigir uma vez e, se insistir, responde que não executou. O primeiro texto fica registrado na auditoria.
+O broker também exige autenticação, não fica exposto fora do Docker (a porta 1883 não é publicada) e tem ACL por usuário/serviço em `mosquitto/config/acl`, restringindo publicação e leitura por tópico. O agente inclui uma trava contra resposta inventada: se disser que executou algo sem chamar uma ferramenta de ação, tenta corrigir uma vez e, se insistir, responde que não executou. O primeiro texto fica registrado na auditoria.
 
 ## Desafios criativos implementados
 
@@ -154,4 +182,4 @@ A configuração exportada está em [`homeassistant/config/`](homeassistant/conf
 
 ## Uso responsável de IA
 
-Este trabalho usou assistentes de código. Eu defini o tema, os requisitos e as decisões principais (WhatsApp no meu próprio número e modelo local no Ollama) e conduzi os testes com o WhatsApp e a gravação do vídeo. A partir dessas definições, o Claude Code (Anthropic) e o Codex (OpenAI) geraram o contrato entre os componentes, o `docker-compose`, a configuração do broker, o simulador, a configuração e o dashboard do Home Assistant, o bot, o agente e a documentação, e apoiaram a revisão do código, a correção dos bugs encontrados nos testes integrados e a avaliação dos modelos. Todo o código foi revisado e testado antes da entrega.
+Este trabalho usou assistentes de código. O tema, os requisitos e as decisões principais (WhatsApp num número próprio e modelo local no Ollama) foram definidos sem IA, assim como os testes com o WhatsApp e a gravação do vídeo. A partir dessas definições, o Claude Code (Anthropic) e o Codex (OpenAI) geraram o contrato entre os componentes, o `docker-compose`, a configuração do broker, o simulador, a configuração e o dashboard do Home Assistant, o bot, o agente e a documentação, e apoiaram a revisão do código, a correção dos bugs encontrados nos testes integrados, a avaliação dos modelos e as melhorias posteriores. Todo o código foi revisado e testado antes da entrega.

@@ -1,65 +1,96 @@
 name: estufa
 
 services:
+  segredos:
+    # roda uma vez e gera senhas aleatórias no volume "segredos"; valores definidos no .env têm prioridade
+    image: alpine:3.20
+    command: ["sh", "-c", "cd /segredos && for n in mqtt_ha mqtt_simulador mqtt_bot mqtt_agente ha_senha; do [ -s $$n ] || head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 20 > $$n; done; chmod 644 mqtt_* ha_senha"]
+    volumes:
+      - segredos:/segredos
+    restart: "no"
+
   mosquitto:
     image: eclipse-mosquitto:2
     entrypoint: ["sh", "/iniciar.sh"]
-    ports:
-      - "1883:1883"
+    # sem porta no host: os containers usam a rede interna e não há conflito com outro broker na máquina.
+    # Para rodar um componente fora do compose, adicione: ports: ["127.0.0.1:1883:1883"]
     environment:
-      MQTT_PASS_HA: ${MQTT_PASS_HA:?defina MQTT_PASS_HA no .env}
-      MQTT_PASS_SIMULADOR: ${MQTT_PASS_SIMULADOR:?defina MQTT_PASS_SIMULADOR no .env}
-      MQTT_PASS_BOT: ${MQTT_PASS_BOT:?defina MQTT_PASS_BOT no .env}
-      MQTT_PASS_AGENTE: ${MQTT_PASS_AGENTE:?defina MQTT_PASS_AGENTE no .env}
+      MQTT_PASS_HA: ${MQTT_PASS_HA:-}
+      MQTT_PASS_SIMULADOR: ${MQTT_PASS_SIMULADOR:-}
+      MQTT_PASS_BOT: ${MQTT_PASS_BOT:-}
+      MQTT_PASS_AGENTE: ${MQTT_PASS_AGENTE:-}
     volumes:
       - ./mosquitto/iniciar.sh:/iniciar.sh:ro
       - ./mosquitto/config:/mosquitto/config:ro
       - mosquitto-dados:/mosquitto/data
+      - segredos:/segredos:ro
+    depends_on:
+      segredos:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   homeassistant:
-    image: ghcr.io/home-assistant/home-assistant:stable
+    image: ghcr.io/home-assistant/home-assistant:2026.11.3 # versão fixa: "stable" pode mudar e quebrar a config
     ports:
       - "8123:8123"
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
     volumes:
       - ./homeassistant/config:/config
-      - ha-dados:/data
+      - ha-dados:/data # banco do histórico (recorder)
     depends_on:
       - mosquitto
     restart: unless-stopped
 
+  ha-setup:
+    # roda uma vez: conta admin, integração MQTT, token do agente e reinício do HA
+    build: ./homeassistant/setup
+    environment:
+      HA_USUARIO: ${HA_USUARIO:-admin}
+      HA_SENHA: ${HA_SENHA:-}
+      MQTT_PASS_HA: ${MQTT_PASS_HA:-}
+    volumes:
+      - segredos:/segredos
+    depends_on:
+      - homeassistant
+    restart: "no"
+
   simulador:
     build: ./simulador
+    # senha do .env ou a gerada pelo serviço segredos
+    command: ["sh", "-c", "export MQTT_PASS=\"$${MQTT_PASS:-$$(cat /segredos/mqtt_simulador)}\" && exec python -m simulador"]
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
       MQTT_HOST: mosquitto
       MQTT_PORT: "1883"
       MQTT_USER: simulador
-      MQTT_PASS: ${MQTT_PASS_SIMULADOR}
+      MQTT_PASS: ${MQTT_PASS_SIMULADOR:-}
       SIM_INTERVALO_S: ${SIM_INTERVALO_S:-5}
       SIM_ACELERACAO: ${SIM_ACELERACAO:-1}
+    volumes:
+      - segredos:/segredos:ro
     depends_on:
       - mosquitto
     restart: unless-stopped
 
   agente:
     build: ./agente
+    # senha do .env ou a gerada pelo serviço segredos
+    command: ["sh", "-c", "export MQTT_PASS=\"$${MQTT_PASS:-$$(cat /segredos/mqtt_agente)}\" && exec python -m agente"]
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
       MQTT_HOST: mosquitto
       MQTT_PORT: "1883"
       MQTT_USER: agente
-      MQTT_PASS: ${MQTT_PASS_AGENTE}
+      MQTT_PASS: ${MQTT_PASS_AGENTE:-}
       HA_URL: ${HA_URL:-http://homeassistant:8123}
       HA_TOKEN: ${HA_TOKEN:-}
-      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       OLLAMA_TIMEOUT_S: ${OLLAMA_TIMEOUT_S:-60}
       OLLAMA_MODO: ${OLLAMA_MODO:-chat}
       OLLAMA_THINK: ${OLLAMA_THINK:-}
-      NUMEROS_AUTORIZADOS: ${NUMEROS_AUTORIZADOS:?defina NUMEROS_AUTORIZADOS no .env}
+      NUMEROS_AUTORIZADOS: ${NUMEROS_AUTORIZADOS:-}
       BOMBA_MAX_MIN: ${BOMBA_MAX_MIN:-10}
       CONFIRMACAO_EXPIRA_S: ${CONFIRMACAO_EXPIRA_S:-120}
       AGENTE_MAX_ITERACOES: ${AGENTE_MAX_ITERACOES:-4}
@@ -68,25 +99,41 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./agente/dados:/app/dados
+      - segredos:/segredos:ro
     depends_on:
-      - mosquitto
-      - homeassistant
+      mosquitto:
+        condition: service_started
+      homeassistant:
+        condition: service_started
+      ha-setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  ollama:
+    # roda na CPU; para usar o Ollama do Windows com GPU, ponha OLLAMA_URL=http://host.docker.internal:11434 no .env
+    image: ollama/ollama:latest
+    entrypoint: ["sh", "-c", "ollama serve & sleep 5 && ollama pull ${OLLAMA_MODEL:-qwen2.5:3b}; wait"]
+    volumes:
+      - ollama-dados:/root/.ollama
     restart: unless-stopped
 
   bot:
     build: ./bot
+    # senha do .env ou a gerada pelo serviço segredos
+    command: ["sh", "-c", "export MQTT_PASS=\"$${MQTT_PASS:-$$(cat /segredos/mqtt_bot)}\" && exec node src/index.js"]
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
       MQTT_HOST: mosquitto
       MQTT_PORT: "1883"
       MQTT_USER: bot
-      MQTT_PASS: ${MQTT_PASS_BOT}
+      MQTT_PASS: ${MQTT_PASS_BOT:-}
       WHATSAPP_MODO: ${WHATSAPP_MODO:-self}
-      NUMEROS_AUTORIZADOS: ${NUMEROS_AUTORIZADOS:?defina NUMEROS_AUTORIZADOS no .env}
+      NUMEROS_AUTORIZADOS: ${NUMEROS_AUTORIZADOS:-}
       LIMITE_MSG_POR_MINUTO: ${LIMITE_MSG_POR_MINUTO:-6}
     shm_size: 1gb
     volumes:
       - bot-sessao:/app/.wwebjs_auth
+      - segredos:/segredos:ro
     depends_on:
       - mosquitto
     restart: unless-stopped
@@ -95,3 +142,5 @@ volumes:
   mosquitto-dados:
   ha-dados:
   bot-sessao:
+  ollama-dados:
+  segredos:

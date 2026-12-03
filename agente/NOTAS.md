@@ -2,7 +2,7 @@
 
 ## Como rodar
 
-- No compose: o serviço `agente` sobe com `python -m agente` e usa as variáveis da seção 11 do `CONTRATO.md`. O Ollama roda fora do Docker, no Windows (`OLLAMA_URL=http://host.docker.internal:11434`).
+- No compose: o serviço `agente` sobe com `python -m agente` e usa as variáveis da seção 11 do `CONTRATO.md`. Por padrão o Ollama roda no serviço `ollama` do compose (`OLLAMA_URL=http://ollama:11434`), na CPU. Na máquina da avaliação ele rodou no Windows, com GPU (`OLLAMA_URL=http://host.docker.internal:11434`).
 - Local: `python -m venv .venv`, `.venv/Scripts/python -m pip install -r requirements.txt -r requirements-dev.txt`, depois `.venv/Scripts/python -m pytest` dentro de `agente/`.
 - Conversa pelo teclado, sem WhatsApp: `python -m agente.console` (usa HA, MQTT e Ollama reais conforme as variáveis).
 - Modelo padrão: `qwen2.5:3b` (`ollama pull qwen2.5:3b`).

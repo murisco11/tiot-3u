@@ -3,6 +3,14 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 
+def _ler(caminho):
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 @dataclass(frozen=True)
 class Config:
     mqtt_host: str = os.getenv("MQTT_HOST", "localhost")
@@ -10,7 +18,7 @@ class Config:
     mqtt_user: str = os.getenv("MQTT_USER", "agente")
     mqtt_pass: str = os.getenv("MQTT_PASS", "")
     ha_url: str = os.getenv("HA_URL", "http://localhost:8123").rstrip("/")
-    ha_token: str = os.getenv("HA_TOKEN", "")
+    ha_token: str = os.getenv("HA_TOKEN") or _ler(os.getenv("HA_TOKEN_ARQUIVO", "/segredos/ha_token"))
     ollama_url: str = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
     ollama_model: str = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     ollama_timeout_s: float = float(os.getenv("OLLAMA_TIMEOUT_S", "60"))
