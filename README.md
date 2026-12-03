@@ -128,6 +128,7 @@ No modo padrão (`OLLAMA_MODO=estruturado`), o Ollama obriga o modelo a responde
 - `tipo` vem primeiro: `acao`, `conversa` ou `fora_do_escopo`. Em conversa ou fora do escopo, nenhuma ferramenta roda, mesmo que o modelo liste alguma.
 - `acoes` é uma lista: "liga o ventilador e a luz" ou "desliga tudo" viram várias ações num pedido só. O schema só aceita nomes de ferramentas e argumentos válidos.
 - Depois que as ações rodam, o modelo recebe os resultados e escreve a `resposta` final. Se uma das ações for a bomba, as outras rodam e a confirmação vem no fim.
+- O estado dos dispositivos e o modo vão no prompt a cada mensagem. O código confere esse estado antes de agir: o que já está como foi pedido não é repetido ("luz já estava ligada"), ação repetida no mesmo pedido roda uma vez só e o que o usuário mandou deixar ("menos", "exceto", "deixa", "mantém", "deixa tudo") nunca é executado. A resposta de ligar, desligar e trocar de modo é montada pelo código com o que de fato aconteceu.
 - Alerta condicional com a condição já valendo ("liga o ventilador se passar de 28" com 29 °C) executa a ação na hora e deixa o alerta para os próximos cruzamentos.
 
 No WhatsApp, cada mensagem do sistema começa com o remetente em negrito: **🤖 Estufa IA** (agente) ou **🌱 Estufa** (alertas e comandos `/` do Home Assistant).
