@@ -2,7 +2,7 @@ from datetime import datetime
 import numpy as np
 
 
-def estatisticas(resposta, sensor):
+def estatisticas(resposta, sensor, tz=None):
     registros = resposta[0] if resposta and isinstance(resposta[0], list) else resposta
     pontos = []
     for item in registros:
@@ -20,4 +20,6 @@ def estatisticas(resposta, sensor):
     limite = {"temperatura": .3, "umidade": 1, "luminosidade": 500}[sensor]
     tendencia = "estável" if abs(slope) < limite else "subindo" if slope > 0 else "descendo"
     menor, maior = min(pontos, key=lambda p: p[1]), max(pontos, key=lambda p: p[1])
-    return {"amostras": len(pontos), "media": f"{sum(valores) / len(valores):.1f} {unidade}", "minimo": {"valor": menor[1], "horario": menor[0].isoformat()}, "maximo": {"valor": maior[1], "horario": maior[0].isoformat()}, "tendencia": tendencia}
+    # horário local e curto: com ISO em UTC o modelo repetia a hora com 3 h a mais
+    hora = lambda momento: momento.astimezone(tz).strftime("%d/%m %H:%M")
+    return {"amostras": len(pontos), "media": f"{sum(valores) / len(valores):.1f} {unidade}", "minimo": {"valor": menor[1], "horario": hora(menor[0])}, "maximo": {"valor": maior[1], "horario": hora(maior[0])}, "tendencia": tendencia}

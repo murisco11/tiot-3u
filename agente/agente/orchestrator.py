@@ -126,6 +126,7 @@ class Orquestrador:
     def _rodar(self, messages, turno, calls_auditoria, numero):
         resposta = ""
         for _ in range(self.config.agente_max_iteracoes):
+            confirmar = False
             resposta, chamadas = self.modelo.chat(messages, self.ferramentas.esquemas)
             if not chamadas:
                 return resposta
@@ -145,6 +146,9 @@ class Orquestrador:
                 retorno = {"role": "tool", "tool_name": nome, "content": json.dumps(saida, ensure_ascii=False)}
                 messages.append(retorno)
                 turno.append(retorno)
-                if saida.get("resultado") == "aguardando confirmação":
-                    return f"Confirma ligar a bomba por {self.pendencias[numero]['minutos']} min? Responda SIM"
+                # executa as outras ações do mesmo pedido antes de pedir a confirmação da bomba
+                confirmar = confirmar or saida.get("resultado") == "aguardando confirmação"
+            if confirmar:
+                feitos = [str(x["resultado"]).removeprefix("feito agora: ") for x in calls_auditoria if str(x.get("resultado", "")).startswith("feito agora:")]
+                return ("Feito: " + "; ".join(feitos) + ". " if feitos else "") + f"Confirma ligar a bomba por {self.pendencias[numero]['minutos']} min? Responda SIM"
         return resposta

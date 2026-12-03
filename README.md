@@ -115,6 +115,23 @@ Envie pedidos em texto ao chat consigo mesmo. Exemplos:
 
 Selecione a view **Simulação** e escolha `normal`, `onda_calor`, `seca` ou `falha_sensor`. A onda de calor eleva a temperatura acima de 30 °C e permite ver o alerta e o efeito do ventilador; seca reduz a umidade; falha_sensor deixa a leitura indisponível e depois sinaliza o retorno. No modo `noite`, o Home Assistant apaga e bloqueia a luz. No modo `ferias`, rega se umidade ficar abaixo de 40% por um minuto, por três minutos, no máximo quatro vezes ao dia.
 
+### Resposta estruturada
+
+No modo padrão (`OLLAMA_MODO=estruturado`), o Ollama obriga o modelo a responder num JSON definido por schema, montado a partir das ferramentas:
+
+```json
+{"tipo": "acao", "acoes": [{"ferramenta": "controlar_dispositivo", "argumentos": {"nome": "ventilador", "acao": "ligar"}},
+                           {"ferramenta": "controlar_dispositivo", "argumentos": {"nome": "luz", "acao": "ligar"}}],
+ "resposta": ""}
+```
+
+- `tipo` vem primeiro: `acao`, `conversa` ou `fora_do_escopo`. Em conversa ou fora do escopo, nenhuma ferramenta roda, mesmo que o modelo liste alguma.
+- `acoes` é uma lista: "liga o ventilador e a luz" ou "desliga tudo" viram várias ações num pedido só. O schema só aceita nomes de ferramentas e argumentos válidos.
+- Depois que as ações rodam, o modelo recebe os resultados e escreve a `resposta` final. Se uma das ações for a bomba, as outras rodam e a confirmação vem no fim.
+- Alerta condicional com a condição já valendo ("liga o ventilador se passar de 28" com 29 °C) executa a ação na hora e deixa o alerta para os próximos cruzamentos.
+
+No WhatsApp, cada mensagem do sistema começa com o remetente em negrito: **🤖 Estufa IA** (agente) ou **🌱 Estufa** (alertas e comandos `/` do Home Assistant).
+
 ### Ferramentas do agente
 
 | Tool | Função |
@@ -147,11 +164,12 @@ O broker também exige autenticação, não fica exposto fora do Docker (a porta
 - Gêmeo digital com dinâmica física simulada: ventilador resfria, bomba umedece e luz aquece.
 - Modos `normal`, `noite` e `ferias`, com regras determinísticas no Home Assistant.
 - Gráfico de histórico enviado pelo WhatsApp e resumo diário agendado para 18h.
-- Análise comparativa de modelos: as mesmas 19 mensagens (sensores, histórico, dispositivos, alertas, modo, gráfico, os exemplos do enunciado e duas recusas), com o mesmo prompt, numa RTX 2050 de 4 GB. Acerto = a primeira resposta chama a ferramenta esperada com os argumentos esperados. Comando: `python -m agente.avaliar avaliacao/mensagens.jsonl --modelo <modelo> --modo <chat|hermes_cru>`.
+- Análise comparativa de modelos: as mesmas 19 mensagens (sensores, histórico, dispositivos, alertas, modo, gráfico, os exemplos do enunciado e duas recusas), com o mesmo prompt, numa RTX 2050 de 4 GB. Acerto = a primeira resposta chama a ferramenta esperada com os argumentos esperados. Comando: `python -m agente.avaliar avaliacao/mensagens.jsonl --modelo <modelo> --modo <estruturado|chat|hermes_cru>`.
 
 | Modelo | Modo | Acertos | Tempo médio |
 |---|---|---|---|
-| `qwen2.5:3b` (padrão) | chat | 18/19 | 1,0 s |
+| `qwen2.5:3b` (padrão) | estruturado (JSON schema) | 19/19 | 1,4 s (Mac M, GPU) |
+| `qwen2.5:3b` | chat (tools nativas) | 18/19 | 1,0 s |
 | `qwen3:4b` | chat, com raciocínio | 14/19 (os 5 erros foram estouro de 120 s) | 55 s |
 | `hermes3:3b` | chat (template do Ollama) | 2/19, e 6/19 depois de melhorar as descrições | 1,9 s |
 | `hermes3:3b` | prompt Hermes montado à mão | 4/19 | 2,9 s |

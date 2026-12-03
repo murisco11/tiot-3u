@@ -38,7 +38,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("arquivo")
     parser.add_argument("--modelo", default="hermes3:3b")
-    parser.add_argument("--modo", choices=("chat", "hermes_cru"))
+    parser.add_argument("--modo", choices=("chat", "hermes_cru", "estruturado"))
     parser.add_argument("--think", action="store_true", default=None)
     args = parser.parse_args()
     config = Config()

@@ -22,7 +22,7 @@ class Config:
     ollama_url: str = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
     ollama_model: str = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     ollama_timeout_s: float = float(os.getenv("OLLAMA_TIMEOUT_S", "60"))
-    ollama_modo: str = os.getenv("OLLAMA_MODO", "chat")
+    ollama_modo: str = os.getenv("OLLAMA_MODO", "estruturado")
     ollama_think: object = {"true": True, "false": False}.get(os.getenv("OLLAMA_THINK", "").strip().lower())
     numeros_autorizados: tuple = tuple(filter(None, os.getenv("NUMEROS_AUTORIZADOS", "").split(",")))
     bomba_max_min: int = int(os.getenv("BOMBA_MAX_MIN", "10"))

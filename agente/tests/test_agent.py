@@ -114,6 +114,9 @@ def test_historico_estatistica_e_tendencia():
     resultado = estatisticas([[{"state": "20", "last_changed": "2026-01-01T00:00:00+00:00"}, {"state": "22", "last_changed": "2026-01-01T01:00:00+00:00"}]], "temperatura")
     assert resultado["amostras"] == 2
     assert resultado["tendencia"] == "subindo"
+    from zoneinfo import ZoneInfo
+    local = estatisticas([[{"state": "20", "last_changed": "2026-01-01T00:00:00+00:00"}]], "temperatura", ZoneInfo("America/Sao_Paulo"))
+    assert local["minimo"]["horario"] == "31/12 21:00"
 
 
 def test_validacao_ferramenta_enum_e_faixa(tmp_path):
@@ -310,3 +313,43 @@ def test_historico_guarda_chamadas_de_ferramenta(tmp_path):
     agent.processar({"de": "5584999999999", "texto": "liga o ventilador"})
     papeis = [m["role"] for m in agent.historicos["5584999999999"][0][1]]
     assert papeis == ["user", "assistant", "tool", "assistant"]
+
+
+class FalsoHTTP:
+    def __init__(self, conteudo):
+        self.conteudo, self.corpos = conteudo, []
+
+    def post(self, url, json):
+        self.corpos.append(json)
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"message": {"content": self.conteudo}})
+
+
+def test_estruturado_varias_acoes_e_conversa():
+    tools = [{"type": "function", "function": {"name": "controlar_dispositivo", "description": "x", "parameters": {"type": "object", "properties": {"nome": {"type": "string"}}}}}]
+    http = FalsoHTTP('{"acoes": [{"ferramenta": "controlar_dispositivo", "argumentos": {"nome": "ventilador", "acao": "ligar"}}, {"ferramenta": "controlar_dispositivo", "argumentos": {"nome": "luz", "acao": "ligar"}}], "resposta": ""}')
+    modelo = ClienteModelo("http://x", "m", client=http, modo="estruturado")
+    texto, chamadas = modelo.chat([{"role": "system", "content": "s"}, {"role": "user", "content": "liga o ventilador e a luz"}], tools)
+    assert [c["function"]["arguments"]["nome"] for c in chamadas] == ["ventilador", "luz"]
+    assert http.corpos[0]["format"]["properties"]["acoes"]["items"]["anyOf"][0]["properties"]["ferramenta"]["enum"] == ["controlar_dispositivo"]
+    conversa = ClienteModelo("http://x", "m", client=FalsoHTTP('{"acoes": [], "resposta": "Oi!"}'), modo="estruturado")
+    assert conversa.chat([{"role": "user", "content": "oi"}], tools) == ("Oi!", [])
+    sem_acoes = ClienteModelo("http://x", "m", client=FalsoHTTP('{"resposta": "Oi!"}'), modo="estruturado")
+    assert sem_acoes.chat([{"role": "user", "content": "oi"}], tools) == ("Oi!", [])
+
+
+def test_bomba_nao_impede_as_outras_acoes(tmp_path):
+    model = FakeModel([("", [{"function": {"name": "controlar_dispositivo", "arguments": {"nome": "bomba", "acao": "ligar", "minutos": 3}}}, {"function": {"name": "controlar_dispositivo", "arguments": {"nome": "luz", "acao": "ligar"}}}])])
+    agent, mqtt, _, _, _, pendencias = setup(tmp_path, model)
+    agent.processar({"de": "5584999999999", "texto": "liga a bomba e a luz"})
+    assert (("estufa/dispositivo/luz/set", "ON"), {}) in mqtt.mensagens
+    resposta = [x[0][1]["texto"] for x in mqtt.mensagens if x[0][0] == "bot/saida"][-1]
+    assert resposta.startswith("Feito: luz ligada.") and "Responda SIM" in resposta
+    assert pendencias["5584999999999"]["minutos"] == 3
+
+
+def test_alerta_com_condicao_ja_valendo_executa_agora(tmp_path):
+    _, mqtt, ferramentas, _, _, _ = setup(tmp_path, FakeModel([]))
+    ferramentas.alertas.criar = lambda args, numero: {"id": "y", **args, "ja_verdadeiro": True}
+    resultado = ferramentas.executar("criar_alerta", {"sensor": "temperatura", "condicao": "acima", "valor": 20, "acao": "ligar_ventilador"}, "5584999999999")
+    assert (("estufa/dispositivo/ventilador/set", "ON"), {}) in mqtt.mensagens
+    assert "condição já vale agora" in resultado["resultado"]

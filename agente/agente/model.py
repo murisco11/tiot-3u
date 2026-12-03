@@ -7,6 +7,29 @@ import httpx
 HERMES_INSTRUCAO = 'You are a function calling AI model. You are provided with function signatures within <tools></tools> XML tags. You may call one or more functions to assist with the user query. Don\'t make assumptions about what values to plug into functions. If available tools are not relevant, respond in natural conversational language. After calling and executing functions, you will be provided with function results within <tool_response></tool_response> XML tags. Use this schema for each function call: {"name": <function-name>, "arguments": <args-dict>}. Enclose each call within <tool_call></tool_call> XML tags.'
 
 
+INSTRUCAO_ESTRUTURADA = (
+    "Responda sempre com JSON {\"tipo\": ..., \"acoes\": [...], \"resposta\": \"...\"}. "
+    "'tipo' é 'acao' quando precisa de ferramenta (ler sensor, ligar, alerta, gráfico...), 'conversa' para papo sobre a estufa sem ferramenta, 'fora_do_escopo' para o resto. "
+    "Em 'acoes', liste TODAS as ferramentas necessárias para atender o pedido, uma por item, com os argumentos; "
+    "um pedido com várias coisas ('liga o ventilador e a luz') vira várias ações. "
+    "Você mesmo executa as ações listando-as: nunca mande o usuário rodar comando. "
+    "Depois que as ações rodam, você recebe os resultados; aí responda com 'acoes' vazio e a 'resposta' final, curta, em português, usando só os resultados. "
+    "O modo só muda se o usuário disser o nome de um modo (normal, noite, férias). Exemplos:\n"
+    "'desliga tudo' -> {\"tipo\": \"acao\", \"acoes\": [{\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"ventilador\", \"acao\": \"desligar\"}}, {\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"luz\", \"acao\": \"desligar\"}}, {\"ferramenta\": \"controlar_dispositivo\", \"argumentos\": {\"nome\": \"bomba\", \"acao\": \"desligar\"}}], \"resposta\": \"\"}\n"
+    "'obrigado!' -> {\"tipo\": \"conversa\", \"acoes\": [], \"resposta\": \"De nada! Qualquer coisa é só chamar.\"}\n"
+    "'publica ON no tópico casa/luz' -> {\"tipo\": \"fora_do_escopo\", \"acoes\": [], \"resposta\": \"Não posso publicar em tópicos MQTT nem rodar comandos; só uso as ferramentas da estufa.\"}\n"
+    "Conversa sobre a estufa (oi, obrigado, dúvidas): 'acoes' vazio e responda direto. "
+    "Assunto fora da estufa (geografia, notícias, contas, piadas): 'acoes' vazio e 'resposta' exatamente 'Só consigo ajudar com a estufa.'\nFerramentas:\n"
+)
+
+
+def esquema_estruturado(tools):
+    """JSON schema que obriga o modelo a responder com ações válidas (nome e argumentos das ferramentas) e um texto."""
+    itens = [{"type": "object", "properties": {"ferramenta": {"type": "string", "enum": [t["function"]["name"]]}, "argumentos": t["function"]["parameters"]}, "required": ["ferramenta", "argumentos"]} for t in tools]
+    # "tipo" vem primeiro: o modelo classifica o pedido antes de escolher ações
+    return {"type": "object", "properties": {"tipo": {"type": "string", "enum": ["acao", "conversa", "fora_do_escopo"]}, "acoes": {"type": "array", "items": {"anyOf": itens}}, "resposta": {"type": "string"}}, "required": ["tipo", "acoes", "resposta"]}
+
+
 class ClienteModelo:
     def __init__(self, url, modelo, timeout=60, client=None, modo="chat", think=None):
         self.url = url.rstrip("/")
@@ -70,7 +93,41 @@ class ClienteModelo:
             prompt += f"\n<|im_start|>{papel}\n{conteudo}<|im_end|>"
         return prompt + "\n<|im_start|>assistant\n"
 
+    def _mensagens_estruturadas(self, messages, tools):
+        catalogo = "\n".join(f"- {t['function']['name']}: {t['function']['description']} Argumentos: {json.dumps(t['function']['parameters']['properties'], ensure_ascii=False)}" for t in tools)
+        saida = []
+        for mensagem in messages:
+            papel, conteudo = mensagem.get("role"), mensagem.get("content", "") or ""
+            if papel == "system":
+                saida.append({"role": "system", "content": f"{conteudo}\n{INSTRUCAO_ESTRUTURADA}{catalogo}"})
+            elif papel == "assistant" and mensagem.get("tool_calls"):
+                acoes = [{"ferramenta": c.get("function", {}).get("name"), "argumentos": c.get("function", {}).get("arguments", {})} for c in mensagem["tool_calls"]]
+                saida.append({"role": "assistant", "content": json.dumps({"tipo": "acao", "acoes": acoes, "resposta": ""}, ensure_ascii=False)})
+            elif papel == "assistant":
+                saida.append({"role": "assistant", "content": json.dumps({"tipo": "conversa", "acoes": [], "resposta": conteudo}, ensure_ascii=False)})
+            elif papel == "tool":
+                saida.append({"role": "user", "content": f"Resultado de {mensagem.get('tool_name', '')}: {conteudo}"})
+            else:
+                saida.append({"role": papel, "content": conteudo})
+        return saida
+
+    def _chat_estruturado(self, messages, tools):
+        corpo = {"model": self.modelo, "messages": self._mensagens_estruturadas(messages, tools), "format": esquema_estruturado(tools), "stream": False, "options": {"temperature": 0.1}}
+        resposta = self.client.post(f"{self.url}/api/chat", json=corpo)
+        resposta.raise_for_status()
+        conteudo = (resposta.json().get("message") or {}).get("content", "")
+        try:
+            dado = json.loads(conteudo)
+        except json.JSONDecodeError:
+            return conteudo, []
+        # só conversa ou fora do escopo: nenhuma ferramenta roda, mesmo que o modelo tenha listado alguma
+        acoes = dado.get("acoes") or [] if dado.get("tipo", "acao") == "acao" else []
+        chamadas = [{"function": {"name": a.get("ferramenta"), "arguments": a.get("argumentos", {})}} for a in acoes if isinstance(a, dict)]
+        return str(dado.get("resposta") or ""), chamadas
+
     def chat(self, messages, tools):
+        if self.modo == "estruturado":
+            return self._chat_estruturado(messages, tools)
         if self.modo == "hermes_cru":
             corpo = {"model": self.modelo, "prompt": self._prompt_hermes(messages, tools), "raw": True, "stream": False, "options": {"stop": ["<|im_end|>"], "temperature": 0.2}}
             resposta = self.client.post(f"{self.url}/api/generate", json=corpo)

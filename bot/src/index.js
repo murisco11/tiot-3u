@@ -93,8 +93,13 @@ function cacheSend(result) {
   }
 }
 
+// nome em negrito no começo de cada mensagem do bot, para o humano saber quem está falando
+function assinar(texto, origem) {
+  return `${origem === 'agente' ? '*🤖 Estufa IA*' : '*🌱 Estufa*'}\n${texto}${INVISIBLE_MARKER}`
+}
+
 async function sendText(chatId, text) {
-  const result = await client.sendMessage(chatId, `${text}${INVISIBLE_MARKER}`)
+  const result = await client.sendMessage(chatId, assinar(text))
   cacheSend(result)
 }
 
@@ -110,7 +115,7 @@ async function deliver(item) {
   else if (mode === 'self') chatId = ownerChat
   else chatId = `${authorized[0]}@c.us`
   if (!chatId) return
-  const caption = `${item.texto}${INVISIBLE_MARKER}`
+  const caption = assinar(item.texto, item.origem)
   if (item.imagem) {
     const media = new MessageMedia(item.imagem.mimetype, item.imagem.base64, item.imagem.nome || 'imagem')
     cacheSend(await client.sendMessage(chatId, media, { caption }))
