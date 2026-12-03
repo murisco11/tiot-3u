@@ -2,6 +2,25 @@
 
 Gêmeo digital de uma estufa, com sensores e atuadores simulados, Home Assistant, alertas pelo WhatsApp e agente de linguagem local no Ollama.
 
+## Quickstart
+
+Só precisa do [Docker Desktop](https://www.docker.com/products/docker-desktop/) aberto.
+
+```bash
+git clone https://github.com/murisco11/tiot-3u.git
+cd tiot-3u
+docker compose up -d --build
+```
+
+A primeira subida leva alguns minutos (baixa as imagens e o modelo). Depois:
+
+1. Pegue a senha do painel: `docker compose logs ha-setup`
+2. Abra `http://localhost:8123` e entre com o usuário `admin`.
+3. Converse com o agente pelo terminal: `docker compose exec -it agente python -m agente.console`. Se ele responder só com a lista de comandos, o modelo ainda está baixando (`docker compose logs -f ollama`).
+4. Para usar o WhatsApp, siga [Como rodar](#como-rodar-um-comando).
+
+Para parar: `docker compose down`.
+
 ## Arquitetura
 
 ```mermaid
