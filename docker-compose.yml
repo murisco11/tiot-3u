@@ -67,6 +67,7 @@ services:
       MQTT_PASS: ${MQTT_PASS_SIMULADOR:-}
       SIM_INTERVALO_S: ${SIM_INTERVALO_S:-5}
       SIM_ACELERACAO: ${SIM_ACELERACAO:-1}
+      SIM_LOG_LEITURAS: ${SIM_LOG_LEITURAS:-0}
     volumes:
       - segredos:/segredos:ro
     depends_on:

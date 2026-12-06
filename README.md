@@ -194,7 +194,6 @@ Execute as suítes nas pastas indicadas: `pytest` em `simulador/` (11 testes), `
 ## Documentação da entrega
 
 - [`docs/documento.md`](docs/documento.md): documento de 2 a 3 páginas com arquitetura, ferramentas, decisões de segurança e resultados.
-- [`docs/roteiro-video.md`](docs/roteiro-video.md): roteiro do vídeo de 10 minutos, com a preparação e as mensagens de cada bloco.
 - [`CONTRATO.md`](CONTRATO.md): tópicos MQTT, payloads, entidades e regras entre os componentes.
 
 ## Configuração do Home Assistant
