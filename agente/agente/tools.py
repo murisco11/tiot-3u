@@ -20,9 +20,9 @@ def definicoes(config):
         tool("consultar_historico", "Média, mínimo, máximo e tendência de um sensor nas últimas horas (ex.: 'como foi a temperatura nas últimas 3 horas?' -> sensor=temperatura, horas=3).", {"sensor": enum(list(SENSORES)), "horas": inteiro(1, 48)}, ["sensor", "horas"]),
         tool("controlar_dispositivo", "Liga ou desliga o ventilador, a luz de cultivo ou a bomba de irrigação. 'minutos' é opcional: chame sem ele quando o usuário não disser tempo (ex.: 'liga a luz' -> nome=luz, acao=ligar; 'liga a bomba' -> nome=bomba, acao=ligar). Use 'minutos' só se o usuário disser o tempo (ex.: 'liga a bomba por 5 minutos'). O sistema pede a confirmação da bomba sozinho.", {"nome": enum(list(DISPOSITIVOS)), "acao": enum(["ligar", "desligar"]), "minutos": inteiro(1, config.bomba_max_min)}, ["nome", "acao"]),
         tool("listar_dispositivos", "Diz quais dispositivos estão ligados ou desligados e o modo atual da estufa.", {}),
-        tool("criar_alerta", "Avisa o usuário quando a temperatura ou a umidade cruzar um valor. Pedido só de aviso não tem 'acao' (ex.: 'me avisa se a umidade cair abaixo de 40' -> sensor=umidade, condicao=abaixo, valor=40). Use 'acao' apenas se o usuário pedir para ligar ou desligar algo nesse momento (ex.: 'liga o ventilador se passar de 28' -> sensor=temperatura, condicao=acima, valor=28, acao=ligar_ventilador).", {"sensor": enum(["temperatura", "umidade"]), "condicao": enum(["acima", "abaixo"]), "valor": {"type": "number", "minimum": 0, "maximum": 100}, "acao": enum(["ligar_ventilador", "desligar_ventilador", "ligar_luz", "desligar_luz"])}, ["sensor", "condicao", "valor"]),
+        tool("criar_alerta", "Avisa o usuário quando a temperatura ou a umidade cruzar um valor. Pedido só de aviso não tem 'acao' (ex.: 'me avisa se a umidade cair abaixo de 40' -> sensor=umidade, condicao=abaixo, valor=40). Use 'acao' apenas se o usuário pedir para ligar ou desligar algo nesse momento (ex.: 'liga o ventilador se passar de 28' -> sensor=temperatura, condicao=acima, valor=28, acao=ligar_ventilador; 'desliga a bomba quando a umidade passar de 70' -> sensor=umidade, condicao=acima, valor=70, acao=desligar_bomba). Ligar a bomba sozinho não existe: sem 'acao' nesse caso.", {"sensor": enum(["temperatura", "umidade"]), "condicao": enum(["acima", "abaixo"]), "valor": {"type": "number", "minimum": 0, "maximum": 100}, "acao": enum(["ligar_ventilador", "desligar_ventilador", "ligar_luz", "desligar_luz", "desligar_bomba"])}, ["sensor", "condicao", "valor"]),
         tool("listar_alertas", "Lista os alertas que o usuário criou e ainda estão ativos.", {}),
-        tool("remover_alerta", "Remove um alerta ativo pelo id mostrado em listar_alertas.", {"id": {"type": "string"}}, ["id"]),
+        tool("remover_alerta", "Remove um alerta ativo pelo id mostrado em listar_alertas, ou todos com id='todos'.", {"id": {"type": "string"}}, ["id"]),
         tool("mudar_modo", "Muda o modo da estufa: normal, noite (luz sempre apagada) ou ferias (rega automática). Só use quando o usuário pedir um modo pelo nome.", {"modo": enum(["normal", "noite", "ferias"])}, ["modo"]),
         tool("enviar_grafico", "Envia pelo WhatsApp a imagem de um gráfico do histórico de um sensor (ex.: 'me manda o gráfico da temperatura das últimas 6 horas').", {"sensor": enum(list(SENSORES)), "horas": inteiro(1, 48)}, ["sensor", "horas"]),
         tool("resumo_do_dia", "Envia o resumo do dia com números e gráfico (o mesmo das 18h).", {}),
@@ -108,6 +108,9 @@ class RegistroFerramentas:
             if nome == "criar_alerta":
                 dados = dict(args)
                 acao = dados.get("acao")
+                chave = lambda a: (a.get("sensor"), a.get("condicao"), a.get("valor"), (a.get("acao") or {}).get("dispositivo") if isinstance(a.get("acao"), dict) else a.get("acao"))
+                if any(chave(a) == chave({**dados, "acao": acao.split("_", 1)[1] if acao else None}) for a in self.alertas.ativos):
+                    return {"permitido": True, "resultado": "esse alerta já existe; nada criado"}
                 if acao:
                     comando, dispositivo = acao.split("_", 1)
                     dados["acao"] = {"dispositivo": dispositivo, "acao": comando}
@@ -120,7 +123,12 @@ class RegistroFerramentas:
             if nome == "listar_alertas":
                 return {"permitido": True, "resultado": json.dumps(self.alertas.ativos, ensure_ascii=False)}
             if nome == "remover_alerta":
-                return {"permitido": True, "resultado": str(self.alertas.remover(args["id"]))}
+                ids = [a["id"] for a in self.alertas.ativos] if args["id"] == "todos" else [args["id"]]
+                removidos = sum(bool(self.alertas.remover(i)) for i in ids)
+                if removidos:
+                    return {"permitido": True, "resultado": f"feito agora: {removidos} alerta(s) removido(s)"}
+                # o modelo inventa ids ("umidade_alert"): devolve a lista para ele escolher o certo
+                return {"permitido": True, "resultado": "id não encontrado; alertas ativos: " + json.dumps(self.alertas.ativos, ensure_ascii=False)}
             if nome == "mudar_modo":
                 self.mqtt.publicar("estufa/modo/set", args["modo"])
                 return {"permitido": True, "resultado": f"feito agora: modo alterado para {args['modo']}"}

@@ -73,7 +73,8 @@ class Alertas:
                             texto += " Não liguei a luz porque não consegui garantir que o modo permite." if not self.ha else " Não liguei a luz porque o modo noite mantém as plantas no escuro."
                             acao = None
                     if acao:
-                        texto += f" Liguei o {acao['dispositivo']}." if acao["acao"] == "ligar" else f" Desliguei o {acao['dispositivo']}."
+                        artigo = "a" if acao["dispositivo"] in ("luz", "bomba") else "o"
+                        texto += f" {'Liguei' if acao['acao'] == 'ligar' else 'Desliguei'} {artigo} {acao['dispositivo']}."
                     self.mqtt.publicar("bot/saida", {"texto": texto, "imagem": None, "origem": "agente", "para": alerta.get("criado_por")})
                     if acao and self.callback_acao:
                         self.callback_acao(acao)

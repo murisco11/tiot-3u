@@ -189,7 +189,7 @@ O Hermes 3 de 3B, sugerido no enunciado, não seguiu o formato de chamada de fer
 
 ## Testes e validação
 
-Execute as suítes nas pastas indicadas: `pytest` em `simulador/` (11 testes), `npm test` em `bot/` (7 testes) e `python -m pytest` em `agente/` (32 testes), 50 no total em 03/12/2026. O `check_config` do Home Assistant terminou sem erros. As NOTAS do HA e do agente descrevem os testes integrados com a pilha no Docker. Os testes reais de QR e entrega no WhatsApp ainda serão feitos pelo aluno.
+Execute as suítes nas pastas indicadas: `pytest` em `simulador/` (11 testes), `npm test` em `bot/` (7 testes) e `python -m pytest` em `agente/` (39 testes), 57 no total em 06/12/2026. O `check_config` do Home Assistant terminou sem erros. As NOTAS do HA e do agente descrevem os testes integrados com a pilha no Docker. Os testes reais de QR e entrega no WhatsApp ainda serão feitos pelo aluno.
 
 ## Documentação da entrega
 

@@ -4,9 +4,42 @@ views:
     path: agora
     icon: mdi:sprout
     type: sections
-    max_columns: 2
+    max_columns: 3
+    badges:
+      - type: entity
+        entity: sensor.estufa_temperatura
+        name: Temperatura
+        show_name: true
+      - type: entity
+        entity: sensor.estufa_umidade
+        name: Umidade
+        show_name: true
+      - type: entity
+        entity: sensor.estufa_luminosidade
+        name: Luz
+        show_name: true
+      - type: entity
+        entity: select.estufa_modo
+        name: Modo
+        show_name: true
+      - type: entity
+        entity: select.estufa_cenario
+        name: Cenário
+        show_name: true
+      - type: entity
+        entity: binary_sensor.estufa_agente_online
+        name: Agente
+        show_name: true
+      - type: entity
+        entity: binary_sensor.estufa_bot_online
+        name: WhatsApp
+        show_name: true
+      - type: entity
+        entity: sensor.estufa_alertas_ativos
+        name: Alertas
+        show_name: true
     sections:
-      - title: Avisos
+      - title: Clima agora
         type: grid
         cards:
           - type: conditional
@@ -49,31 +82,51 @@ views:
             card:
               type: markdown
               content: "## ⚠️ Modelo de IA indisponível\nO agente está usando o fallback. Os comandos **/** continuam funcionando."
-      - title: Clima
-        type: grid
-        cards:
           - type: gauge
             entity: sensor.estufa_temperatura
             name: Temperatura
             min: 0
             max: 45
-            severity:
-              green: 0
-              yellow: 28
-              red: 30
+            needle: true
+            segments:
+              - from: 0
+                color: '#43a047'
+              - from: 28
+                color: '#ffa000'
+              - from: 30
+                color: '#e53935'
           - type: gauge
             entity: sensor.estufa_umidade
             name: Umidade
             min: 0
             max: 100
-            severity:
-              red: 0
-              yellow: 30
-              green: 40
+            needle: true
+            segments:
+              - from: 0
+                color: '#e53935'
+              - from: 30
+                color: '#ffa000'
+              - from: 40
+                color: '#43a047'
           - type: tile
             entity: sensor.estufa_luminosidade
             name: Luminosidade
             icon: mdi:white-balance-sunny
+            grid_options:
+              columns: full
+      - title: Última hora
+        type: grid
+        column_span: 2
+        cards:
+          - type: history-graph
+            title: Temperatura (alerta a partir de 30 °C)
+            hours_to_show: 1
+            grid_options:
+              columns: full
+              rows: 6
+            entities:
+              - entity: sensor.estufa_temperatura
+                name: Temperatura
       - title: Controles
         type: grid
         cards:
@@ -95,10 +148,14 @@ views:
             icon: mdi:water-pump
             tap_action:
               action: toggle
+            grid_options:
+              columns: full
           - type: tile
             entity: select.estufa_modo
             name: Modo da estufa
-            icon: mdi:weather-sunny
+            icon: mdi:weather-night
+            grid_options:
+              columns: full
             features:
               - type: select-options
                 style: buttons
@@ -106,8 +163,21 @@ views:
                   - normal
                   - noite
                   - ferias
+          - type: tile
+            entity: select.estufa_cenario
+            name: Cenário da simulação
+            icon: mdi:thermometer-alert
+            grid_options:
+              columns: full
+            features:
+              - type: select-options
+                style: buttons
+                options:
+                  - normal
+                  - onda_calor
+                  - seca
           - type: markdown
-            content: "💧 A bomba desliga automaticamente após **10 minutos**. 🌙 No modo **noite**, a luz fica apagada."
+            content: "💧 A bomba desliga sozinha após **10 minutos**. 🌙 No modo **noite**, a luz fica apagada."
       - title: Planta da estufa
         type: grid
         cards:
@@ -173,6 +243,12 @@ views:
           - type: tile
             entity: sensor.estufa_alertas_ativos
             name: Alertas ativos
+          - type: tile
+            entity: sensor.estufa_ultima_acao_agente
+            name: Última ação do agente
+            icon: mdi:robot
+            grid_options:
+              columns: full
 
   - title: Histórico
     path: historico

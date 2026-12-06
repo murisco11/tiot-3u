@@ -26,7 +26,8 @@ def main():
     graficos = Graficos(ha, mqtt, modelo, config.tz)
     def executar_acao_alerta(acao):
         topico = TOPICOS_COMANDO.get(acao.get("dispositivo"))
-        if topico and acao.get("dispositivo") != "bomba":
+        # ligar a bomba sempre passa pela confirmação; desligar é seguro
+        if topico and not (acao.get("dispositivo") == "bomba" and acao.get("acao") == "ligar"):
             mqtt.publicar(topico, "ON" if acao.get("acao") == "ligar" else "OFF")
 
     alertas = Alertas(mqtt, callback_acao=executar_acao_alerta, timezone=config.tz, ha=ha)

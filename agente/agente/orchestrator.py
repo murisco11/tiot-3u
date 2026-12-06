@@ -38,7 +38,12 @@ NADA_FEITO = "Não executei nenhuma ação. Pode repetir o pedido de outro jeito
 FERRAMENTAS_DE_ACAO = {"controlar_dispositivo", "mudar_modo", "criar_alerta", "remover_alerta", "enviar_grafico", "resumo_do_dia"}
 ACAO_NO_PASSADO = re.compile(r"(?<!não )(?<!nao )\b(liguei|desliguei|ativei|acionei|mudei|alterei|criei|registrei|removi|enviei|programei|agendei|ligando|desligando|listando|verificando|consultando|enviando|buscando|checando|criando|mudando)\b|\bfo(i|ram) (ligad|desligad|ativad|criad|alterad|mudad|enviad|registrad)|responda sim|\bconfirm", re.IGNORECASE)
 EXCECAO = re.compile(r"\b(menos|exceto|deix[ae]|mant[ée]m|mantenha|sem mexer)\b(.*)", re.IGNORECASE | re.DOTALL)
-NOMES_DISPOSITIVO = {"ventilador": r"ventilador", "luz": r"luz|luzes|l[âa]mpada", "bomba": r"bomba"}
+NOMES_DISPOSITIVO = {"ventilador": r"ventiladore?s?|ventila[çc][ãa]o", "luz": r"luz|luzes|l[âa]mpadas?", "bomba": r"bomba|irriga[çc][ãa]o|regar?"}
+NAO_CITADO = "o pedido não falava desse dispositivo"
+CONDICIONAL = re.compile(r"\b(se|quando|caso)\b[^.?!]*\b(passar|cair|chegar|subir|baixar|ficar|atingir|for)\b", re.IGNORECASE)
+MOTIVO_CONDICIONAL = "pedido com condição vira alerta, não ação imediata"
+VERBO = {"ligar": re.compile(r"\b(lig\w*|acend\w*|ativ\w*)\b", re.IGNORECASE), "desligar": re.compile(r"\b(deslig\w*|apag\w*|par[ae]\w*)\b", re.IGNORECASE)}
+SO_AVISO = "; alerta criado só como aviso, sem ação: {porque}. Ações automáticas possíveis: ligar ou desligar ventilador ou luz e desligar a bomba; ligar a bomba sempre pede confirmação"
 NUMERO_DE_SENSOR = re.compile(r"\d+(?:[.,]\d+)?\s*(?:°|graus|%|por cento|lx|lux)", re.IGNORECASE)
 ESTADO_DE_DISPOSITIVO = re.compile(r"\b(ligad[oa]s?|desligad[oa]s?)\b", re.IGNORECASE)
 
@@ -55,6 +60,14 @@ def excluidos(texto):
         acoes = {"ligar"} if re.search(r"\bdesligad", resto, re.I) else {"desligar"} if re.search(r"\bligad", resto, re.I) else acoes
     todos = re.search(r"\btud[oa]\b|\btodos\b", resto, re.IGNORECASE)  # "deixa tudo como está"
     return {nome: acoes for nome, padrao in NOMES_DISPOSITIVO.items() if todos or re.search(rf"\b({padrao})\b", resto, re.IGNORECASE)}
+
+
+def citados(*textos):
+    """Dispositivos de que o usuário falou; 'tudo' vale por todos. O modelo de 3B às vezes troca a bomba pelo ventilador."""
+    texto = " ".join(t or "" for t in textos)
+    if re.search(r"\btud[oa]\b|\btod[oa]s\b", texto, re.IGNORECASE):
+        return set(NOMES_DISPOSITIVO)
+    return {nome for nome, padrao in NOMES_DISPOSITIVO.items() if re.search(rf"\b({padrao})\b", texto, re.IGNORECASE)}
 
 
 def contradiz_estado(resposta, estados):
@@ -78,6 +91,8 @@ def resumo_de_acoes(lote):
         elif resultado.startswith("já estava: "):
             dispositivo, estado = resultado.removeprefix("já estava: ").split(" ", 1)
             partes.append(f"{dispositivo} já estava {estado}")
+        elif saida.get("motivo") == NAO_CITADO:
+            partes.append(f"{alvo}: não mexi, o pedido não falava dele")
         elif saida.get("motivo") == "o usuário pediu para não mexer":
             partes.append(f"{alvo}: não mexi, como você pediu")
         else:
@@ -169,13 +184,16 @@ class Orquestrador:
         # modelo pequeno presta mais atenção no fim: repete o estado logo depois do pedido (fica fora do histórico)
         messages.append({"role": "system", "content": "Lembrete, estado agora: " + estado.replace("\n- ", "; ").lstrip("- ")})
         turno = [pedido]
+        # a mensagem anterior entra para "liga ele" depois de "e o ventilador?"
+        falados = citados(texto, hist[-1][1][0]["content"] if hist else "")
+        contexto = {"falados": falados, "texto": texto}
         calls_auditoria, resposta, falha = [], "", False
         try:
-            resposta = self._rodar(messages, turno, calls_auditoria, numero, excluidos(texto), estados)
+            resposta = self._rodar(messages, turno, calls_auditoria, numero, excluidos(texto), estados, contexto)
             if alegacao_sem_ferramenta(resposta, calls_auditoria, numero in self.pendencias, estados):
                 auditoria["alucinacao_corrigida"] = resposta
                 messages.extend([{"role": "assistant", "content": resposta}, {"role": "user", "content": CORRECAO}])
-                resposta = self._rodar(messages, turno, calls_auditoria, numero, excluidos(texto), estados)
+                resposta = self._rodar(messages, turno, calls_auditoria, numero, excluidos(texto), estados, contexto)
                 if alegacao_sem_ferramenta(resposta, calls_auditoria, numero in self.pendencias, estados):
                     resposta = NADA_FEITO
             if not resposta or not resposta.strip():
@@ -215,8 +233,25 @@ class Orquestrador:
         conhecidos = {k: v for k, v in estados.items() if v in ("ligado", "desligado")}
         return "\n".join(linhas), conhecidos or None
 
-    def _executar(self, nome, args, numero, proibidos, estados):
-        """Regras no código antes da ferramenta: exceções do usuário e o que já está como foi pedido."""
+    def _executar(self, nome, args, numero, proibidos, estados, contexto=None):
+        """Regras no código antes da ferramenta: dispositivo não citado, condição, verbo trocado, exceções do usuário e o que já está como foi pedido."""
+        if contexto and isinstance(args, dict):
+            falados, texto = contexto["falados"], contexto["texto"]
+            if nome == "controlar_dispositivo" and args.get("nome") in NOMES_DISPOSITIVO and args["nome"] not in falados:
+                return {"permitido": False, "motivo": NAO_CITADO, "resultado": f"não executado: o usuário não falou de {args['nome']}; não mexa nele e responda só ao que foi pedido"}
+            if nome == "controlar_dispositivo" and CONDICIONAL.search(texto):
+                # "apaga a luz se passar de 30" executado na hora: o modelo ignora o "se"
+                return {"permitido": False, "motivo": MOTIVO_CONDICIONAL, "resultado": "não executado agora: o pedido tem uma condição; use criar_alerta com sensor, condicao, valor e acao"}
+            comando, _, dispositivo = str(args.get("acao") or "").partition("_")
+            if nome == "criar_alerta" and dispositivo:
+                porque = f"o usuário não falou de {dispositivo}" if dispositivo not in falados else f"o pedido não era para {comando} {dispositivo}" if not VERBO[comando].search(texto) else ""
+                if porque:
+                    # o modelo troca o aparelho ou inverte liga/desliga para caber nas ações permitidas
+                    saida = self.ferramentas.executar(nome, {k: v for k, v in args.items() if k != "acao"}, numero)
+                    saida["resultado"] = f"{saida.get('resultado', '')}" + SO_AVISO.format(porque=porque)
+                    bomba = " Ligar a bomba sozinha não é permitido; ela sempre pede confirmação." if "bomba" in falados and VERBO["ligar"].search(texto) else ""
+                    saida["aviso"] = f"Criei o alerta de {args.get('sensor')} só como aviso, sem ação automática.{bomba}"
+                    return saida
         if nome == "controlar_dispositivo" and isinstance(args, dict) and args.get("nome") in estados | proibidos:
             alvo, acao = args["nome"], args.get("acao")
             if acao in proibidos.get(alvo, ()):
@@ -226,13 +261,17 @@ class Orquestrador:
                 return {"permitido": True, "resultado": f"já estava: {alvo} {acao.removesuffix('r')}d{'a' if alvo in ('luz', 'bomba') else 'o'}"}
         return self.ferramentas.executar(nome, args, numero)
 
-    def _rodar(self, messages, turno, calls_auditoria, numero, proibidos=None, estados=None):
+    def _rodar(self, messages, turno, calls_auditoria, numero, proibidos=None, estados=None, contexto=None):
         proibidos, estados = proibidos or {}, estados or {}
-        resposta = ""
+        resposta, feitas = "", set()
         for _ in range(self.config.agente_max_iteracoes):
             resposta, chamadas = self.modelo.chat(messages, self.ferramentas.esquemas)
             if not chamadas:
                 return resposta
+            # o modelo repete a mesma chamada de uma rodada para outra: para e responde com o que já foi feito
+            if all((c.get("function", {}).get("name", ""), json.dumps(c.get("function", {}).get("arguments", {}), sort_keys=True, default=str)) in feitas for c in chamadas):
+                avisos = [c["aviso"] for c in calls_auditoria if c.get("aviso")]
+                return " ".join(dict.fromkeys(avisos)) or resposta or resumo_de_acoes([(c["nome"], c.get("args"), c) for c in calls_auditoria]) or "Pronto."
             pedido_ferramentas = {"role": "assistant", "content": resposta, "tool_calls": chamadas}
             messages.append(pedido_ferramentas)
             turno.append(pedido_ferramentas)
@@ -249,7 +288,8 @@ class Orquestrador:
                 if chave in vistos:
                     continue  # o modelo às vezes repete a mesma ação no mesmo pedido
                 vistos.add(chave)
-                saida = self._executar(nome, args, numero, proibidos, estados)
+                feitas.add(chave)
+                saida = self._executar(nome, args, numero, proibidos, estados, contexto)
                 calls_auditoria.append({"nome": nome, "args": args, **saida})
                 lote.append((nome, args, saida))
                 retorno = {"role": "tool", "tool_name": nome, "content": json.dumps(saida, ensure_ascii=False)}
@@ -259,7 +299,8 @@ class Orquestrador:
             if any(saida.get("resultado") == "aguardando confirmação" for _, _, saida in lote):
                 outros = resumo_de_acoes([x for x in lote if x[2].get("resultado") != "aguardando confirmação"])
                 return (outros + " " if outros else "") + f"Confirma ligar a bomba por {self.pendencias[numero]['minutos']} min? Responda SIM"
-            if all(nome in ("controlar_dispositivo", "mudar_modo") for nome, _, _ in lote):
+            # ações recusadas para o modelo refazer (não citado, condição): ele continua e responde
+            if all(nome in ("controlar_dispositivo", "mudar_modo") for nome, _, _ in lote) and not all(saida.get("motivo") in (NAO_CITADO, MOTIVO_CONDICIONAL) for _, _, saida in lote):
                 # só ligar/desligar/modo: a resposta sai do que de fato aconteceu, sem o modelo reescrever
                 return resumo_de_acoes(lote)
         return resposta

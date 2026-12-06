@@ -384,3 +384,74 @@ def test_excecao_do_usuario_nunca_e_executada(tmp_path):
     assert "estufa/dispositivo/ventilador/set" not in topicos and topicos.count("estufa/dispositivo/luz/set") == 1
     assert "Pronto: luz ligada; bomba já estava desligada; ventilador: não mexi, como você pediu." in json.dumps(mqtt.mensagens, ensure_ascii=False)
     assert any(f["motivo"] == "o usuário pediu para não mexer" for f in audit.items[-1]["ferramentas"] if not f["permitido"])
+
+
+def test_dispositivo_nao_citado_nunca_e_executado(tmp_path):
+    from agente.orchestrator import citados
+    assert citados("desligue a bomba quando a umidade passar de 50") == {"bomba"}
+    assert citados("oi, tá bem quente, correto?") == set()
+    assert citados("liga tudo exceto a bomba") == {"ventilador", "luz", "bomba"}
+    assert citados("liga os ventiladores e as lâmpadas") == {"ventilador", "luz"}
+    # pergunta sem pedir nada: o modelo ligou o ventilador por conta própria
+    model = FakeModel([("", [{"function": {"name": "controlar_dispositivo", "arguments": {"nome": "ventilador", "acao": "ligar"}}}]), ("Está agradável por aqui.", [])])
+    agent, mqtt, _, audit, _, _ = setup(tmp_path, model)
+    agent.processar({"de": "5584999999999", "texto": "Oi, tá bem quente, correto?"})
+    assert "estufa/dispositivo/ventilador/set" not in [x[0][0] for x in mqtt.mensagens]
+    assert audit.items[-1]["ferramentas"][0]["permitido"] is False
+
+
+def test_alerta_com_dispositivo_trocado_vira_so_aviso(tmp_path):
+    # "desligue a bomba..." virou acao=desligar_ventilador
+    chamada = {"function": {"name": "criar_alerta", "arguments": {"sensor": "umidade", "condicao": "acima", "valor": 50, "acao": "desligar_ventilador"}}}
+    agent, _, ferramentas, audit, _, _ = setup(tmp_path, FakeModel([("", [chamada]), ("Criei o alerta só como aviso.", [])]))
+    ferramentas.alertas.ativos = []
+    agent.processar({"de": "5584999999999", "texto": "Desligue a bomba quando a umidade passar acima dos 50"})
+    assert "acao" not in ferramentas.alertas.ativos[-1]
+    assert "sem ação" in audit.items[-1]["ferramentas"][0]["resultado"]
+
+
+def test_alerta_pode_desligar_a_bomba(tmp_path):
+    chamada = {"function": {"name": "criar_alerta", "arguments": {"sensor": "umidade", "condicao": "acima", "valor": 50, "acao": "desligar_bomba"}}}
+    agent, _, ferramentas, _, _, _ = setup(tmp_path, FakeModel([("", [chamada]), ("Combinado.", [])]))
+    ferramentas.alertas.ativos = []
+    agent.processar({"de": "5584999999999", "texto": "desliga a bomba quando a umidade passar de 50"})
+    assert ferramentas.alertas.ativos[-1]["acao"] == {"dispositivo": "bomba", "acao": "desligar"}
+
+
+def test_alerta_com_verbo_invertido_vira_so_aviso(tmp_path):
+    # "liga a bomba" não existe como ação de alerta; o modelo escolheu desligar_bomba
+    chamada = {"function": {"name": "criar_alerta", "arguments": {"sensor": "umidade", "condicao": "abaixo", "valor": 50, "acao": "desligar_bomba"}}}
+    agent, _, ferramentas, audit, _, _ = setup(tmp_path, FakeModel([("", [chamada]), ("Criei só o aviso.", [])]))
+    ferramentas.alertas.ativos = []
+    agent.processar({"de": "5584999999999", "texto": "se a umidade cair abaixo de 50 liga a bomba"})
+    assert "acao" not in ferramentas.alertas.ativos[-1]
+    assert "ligar a bomba sempre pede confirmação" in audit.items[-1]["ferramentas"][0]["resultado"]
+
+
+def test_pedido_com_condicao_nao_executa_na_hora(tmp_path):
+    acao = {"function": {"name": "controlar_dispositivo", "arguments": {"nome": "luz", "acao": "desligar"}}}
+    alerta = {"function": {"name": "criar_alerta", "arguments": {"sensor": "temperatura", "condicao": "acima", "valor": 30, "acao": "desligar_luz"}}}
+    agent, mqtt, ferramentas, _, _, _ = setup(tmp_path, FakeModel([("", [acao]), ("", [alerta]), ("Combinado.", [])]))
+    ferramentas.alertas.ativos = []
+    agent.processar({"de": "5584999999999", "texto": "apaga a luz se a temperatura passar de 30"})
+    assert "estufa/dispositivo/luz/set" not in [x[0][0] for x in mqtt.mensagens]
+    assert ferramentas.alertas.ativos[-1]["acao"] == {"dispositivo": "luz", "acao": "desligar"}
+
+
+def test_remover_alerta_com_id_inventado_devolve_a_lista_e_todos_remove_tudo(tmp_path):
+    _, _, ferramentas, _, _, _ = setup(tmp_path, FakeModel([]))
+    removidos = []
+    ferramentas.alertas = SimpleNamespace(ativos=[{"id": "a1", "sensor": "umidade"}, {"id": "b2", "sensor": "temperatura"}])
+    ferramentas.alertas.remover = lambda i: (removidos.append(i), True)[1] if i in ("a1", "b2") else False
+    assert "a1" in ferramentas.executar("remover_alerta", {"id": "umidade_alert"}, "5584999999999")["resultado"]
+    assert ferramentas.executar("remover_alerta", {"id": "todos"}, "5584999999999")["resultado"] == "feito agora: 2 alerta(s) removido(s)"
+
+
+def test_chamada_repetida_para_e_nao_duplica_alerta(tmp_path):
+    chamada = {"function": {"name": "criar_alerta", "arguments": {"sensor": "umidade", "condicao": "abaixo", "valor": 50, "acao": "ligar_ventilador"}}}
+    agent, mqtt, ferramentas, _, _, _ = setup(tmp_path, FakeModel([("", [chamada]), ("", [chamada]), ("", [chamada])]))
+    ferramentas.alertas.ativos = []
+    agent.processar({"de": "5584999999999", "texto": "se a umidade cair abaixo de 50 liga a bomba"})
+    assert len(ferramentas.alertas.ativos) == 1
+    resposta = [x[0][1]["texto"] for x in mqtt.mensagens if x[0][0] == "bot/saida"][-1]
+    assert resposta.startswith("Criei o alerta de umidade só como aviso") and "pede confirmação" in resposta
