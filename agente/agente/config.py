@@ -29,6 +29,7 @@ class Config:
     confirmacao_expira_s: int = int(os.getenv("CONFIRMACAO_EXPIRA_S", "120"))
     agente_max_iteracoes: int = int(os.getenv("AGENTE_MAX_ITERACOES", "4"))
     resumo_hora: str = os.getenv("RESUMO_HORA", "18:00")
+    whisper_modelo: str = os.getenv("WHISPER_MODELO", "base").strip()  # vazio desliga a transcrição de voz
     timezone: str = os.getenv("TZ", "America/Sao_Paulo")
 
     @property

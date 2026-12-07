@@ -96,6 +96,7 @@ services:
       CONFIRMACAO_EXPIRA_S: ${CONFIRMACAO_EXPIRA_S:-120}
       AGENTE_MAX_ITERACOES: ${AGENTE_MAX_ITERACOES:-4}
       RESUMO_HORA: ${RESUMO_HORA:-18:00}
+      WHISPER_MODELO: ${WHISPER_MODELO-base}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

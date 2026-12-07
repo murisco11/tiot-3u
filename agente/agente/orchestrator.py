@@ -137,9 +137,9 @@ def alegacao_sem_ferramenta(resposta, chamadas, pendencia_criada, estados=None):
 
 
 class Orquestrador:
-    def __init__(self, config, ha, modelo, ferramentas, mqtt, auditoria):
+    def __init__(self, config, ha, modelo, ferramentas, mqtt, auditoria, transcritor=None):
         self.config, self.ha, self.modelo, self.ferramentas = config, ha, modelo, ferramentas
-        self.mqtt, self.auditoria = mqtt, auditoria
+        self.mqtt, self.auditoria, self.transcritor = mqtt, auditoria, transcritor
         self.pendencias = ferramentas.pendencias
         self.historicos = {}
 
@@ -161,13 +161,27 @@ class Orquestrador:
             auditoria["resposta"] = "comando tratado pelo Home Assistant"
             self.auditoria.registrar(auditoria)
             return
-        if mensagem.get("audio"):
-            resposta = "Ainda não entendo áudio, mande em texto."
+        de_audio = bool(mensagem.get("audio"))
+        if de_audio:
+            try:
+                texto = self.transcritor.transcrever(mensagem["audio"]) if self.transcritor else ""
+            except Exception:
+                texto = ""
+            if not texto:
+                resposta = "Não consegui entender o áudio, mande em texto." if self.transcritor else "Ainda não entendo áudio, mande em texto."
+                self.responder(resposta, numero)
+                auditoria["resposta"] = resposta
+                self.auditoria.registrar(auditoria)
+                return
+            auditoria["mensagem"], auditoria["audio"] = texto, True
+        pendente = self.pendencias.get(numero)
+        if pendente and de_audio and time.time() <= pendente["expira"]:
+            # transcrição pode errar: a bomba só é confirmada ou cancelada por texto digitado
+            resposta = f"🎤 Entendi: “{texto}”\nPara ligar a bomba, digite SIM. Qualquer outra mensagem em texto cancela."
             self.responder(resposta, numero)
-            auditoria["resposta"] = resposta
+            auditoria.update({"origem": "confirmacao", "entendido": "conversa sem ação", "resposta": resposta})
             self.auditoria.registrar(auditoria)
             return
-        pendente = self.pendencias.get(numero)
         if pendente:
             if time.time() <= pendente["expira"] and confirmar_sim(texto):
                 self.mqtt.publicar(TOPICOS_COMANDO["bomba"], "ON")
@@ -232,6 +246,8 @@ class Orquestrador:
             self.mqtt.publicar("agente/modelo/status", "ok", True)
             turno.append({"role": "assistant", "content": resposta})
             hist.append((time.time(), turno))
+        if de_audio:
+            resposta = f"🎤 Entendi: “{texto}”\n{resposta}"
         self.responder(resposta, numero)
         entendidos = [f"{x['nome']}({', '.join(f'{k}={v}' for k, v in (x.get('args') or {}).items())})" for x in calls_auditoria if x.get("nome")]
         auditoria.update({"entendido": "; ".join(entendidos) or "conversa sem ação", "ferramentas": calls_auditoria, "resposta": resposta, "duracao_ms": int((time.monotonic() - inicio) * 1000)})

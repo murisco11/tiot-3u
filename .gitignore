@@ -24,3 +24,4 @@ homeassistant/config/home-assistant_v2.db*
 homeassistant/config/.HA_VERSION
 homeassistant/config/.ha_run.lock
 homeassistant/config/secrets.yaml
+homeassistant/config/.cache/
