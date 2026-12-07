@@ -40,7 +40,7 @@ ACAO_NO_PASSADO = re.compile(r"(?<!não )(?<!nao )\b(liguei|desliguei|ativei|aci
 EXCECAO = re.compile(r"\b(menos|exceto|deix[ae]|mant[ée]m|mantenha|sem mexer)\b(.*)", re.IGNORECASE | re.DOTALL)
 NOMES_DISPOSITIVO = {"ventilador": r"ventiladore?s?|ventila[çc][ãa]o", "luz": r"luz|luzes|l[âa]mpadas?", "bomba": r"bomba|irriga[çc][ãa]o|regar?"}
 NAO_CITADO = "o pedido não falava desse dispositivo"
-CONDICIONAL = re.compile(r"\b(se|quando|caso)\b[^.?!]*\b(passar|cair|chegar|subir|baixar|ficar|atingir|for)\b", re.IGNORECASE)
+CONDICIONAL = re.compile(r"\b(se|quando|caso)\b[^.?!]*\b(passar|cair|chegar|subir|baixar|ficar|atingir|for|estiver|esteja|est[aá])\b", re.IGNORECASE)
 MOTIVO_CONDICIONAL = "pedido com condição vira alerta, não ação imediata"
 VERBO = {"ligar": re.compile(r"\b(lig\w*|acend\w*|ativ\w*)\b", re.IGNORECASE), "desligar": re.compile(r"\b(deslig\w*|apag\w*|par[ae]\w*)\b", re.IGNORECASE)}
 SO_AVISO = "; alerta criado só como aviso, sem ação: {porque}. Ações automáticas possíveis: ligar ou desligar ventilador ou luz e desligar a bomba; ligar a bomba sempre pede confirmação"
@@ -100,6 +100,27 @@ def resumo_de_acoes(lote):
     if partes and all(p.endswith("não mexi, como você pediu") for p in partes):
         return "Combinado, não mexi em nada."
     return ("Pronto: " + "; ".join(partes) + ".") if partes else ""
+
+
+def frase_alerta(args, saida):
+    """Resposta de criar_alerta montada do que foi feito: o modelo de 3B escrevia 'liguei a bomba' sem ter ligado."""
+    args, resultado = args or {}, str(saida.get("resultado", ""))
+    if "já existe" in resultado:
+        return "Esse alerta já existia; não criei outro."
+    unidade = "°C" if args.get("sensor") == "temperatura" else "%"
+    quando = f"quando a {args.get('sensor')} {'passar de' if args.get('condicao') == 'acima' else 'cair abaixo de'} {args.get('valor')}{unidade}"
+    if saida.get("aviso"):
+        return f"{saida['aviso']} Te aviso {quando}."
+    comando, _, dispositivo = str(args.get("acao") or "").partition("_")
+    if not dispositivo:
+        agora = " Agora já está assim; o aviso vem no próximo cruzamento." if "já verdadeira" in str(saida.get("motivo", "")) else ""
+        return f"Combinado: te aviso {quando}.{agora}"
+    artigo = "a" if dispositivo in ("luz", "bomba") else "o"
+    estado = ("ligad" if comando == "ligar" else "desligad") + artigo
+    frase = f"Combinado: {quando}, {'ligo' if comando == 'ligar' else 'desligo'} {artigo} {dispositivo} e te aviso."
+    if resultado.startswith("condição já vale agora"):
+        frase += f" Como já está assim agora, deixei {artigo} {dispositivo} {estado}."
+    return frase
 
 
 def alegacao_sem_ferramenta(resposta, chamadas, pendencia_criada, estados=None):
@@ -184,8 +205,8 @@ class Orquestrador:
         # modelo pequeno presta mais atenção no fim: repete o estado logo depois do pedido (fica fora do histórico)
         messages.append({"role": "system", "content": "Lembrete, estado agora: " + estado.replace("\n- ", "; ").lstrip("- ")})
         turno = [pedido]
-        # a mensagem anterior entra para "liga ele" depois de "e o ventilador?"
-        falados = citados(texto, hist[-1][1][0]["content"] if hist else "")
+        # a mensagem anterior só vale quando esta não cita nenhum aparelho ("liga ele" depois de "e o ventilador?")
+        falados = citados(texto) or citados(hist[-1][1][0]["content"] if hist else "")
         contexto = {"falados": falados, "texto": texto}
         calls_auditoria, resposta, falha = [], "", False
         try:
@@ -299,6 +320,8 @@ class Orquestrador:
             if any(saida.get("resultado") == "aguardando confirmação" for _, _, saida in lote):
                 outros = resumo_de_acoes([x for x in lote if x[2].get("resultado") != "aguardando confirmação"])
                 return (outros + " " if outros else "") + f"Confirma ligar a bomba por {self.pendencias[numero]['minutos']} min? Responda SIM"
+            if all(nome == "criar_alerta" and saida.get("permitido") for nome, _, saida in lote):
+                return " ".join(frase_alerta(args, saida) for _, args, saida in lote)
             # ações recusadas para o modelo refazer (não citado, condição): ele continua e responde
             if all(nome in ("controlar_dispositivo", "mudar_modo") for nome, _, _ in lote) and not all(saida.get("motivo") in (NAO_CITADO, MOTIVO_CONDICIONAL) for _, _, saida in lote):
                 # só ligar/desligar/modo: a resposta sai do que de fato aconteceu, sem o modelo reescrever
