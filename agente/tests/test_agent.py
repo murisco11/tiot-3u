@@ -455,3 +455,64 @@ def test_chamada_repetida_para_e_nao_duplica_alerta(tmp_path):
     assert len(ferramentas.alertas.ativos) == 1
     resposta = [x[0][1]["texto"] for x in mqtt.mensagens if x[0][0] == "bot/saida"][-1]
     assert resposta.startswith("Criei o alerta de umidade só como aviso") and "pede confirmação" in resposta
+
+
+def test_aparelho_da_mensagem_anterior_nao_vale_quando_esta_cita_outro(tmp_path):
+    # 19:20 "Ligue o ventilador se..." e 19:22 "Ligue a bomba de irrigação caso..." virou ligar_ventilador
+    alerta = lambda valor, acao: {"function": {"name": "criar_alerta", "arguments": {"sensor": "umidade", "condicao": "abaixo", "valor": valor, "acao": acao}}}
+    agent, _, ferramentas, _, _, _ = setup(tmp_path, FakeModel([("", [alerta(30, "ligar_ventilador")]), ("", [alerta(40, "ligar_ventilador")])]))
+    ferramentas.alertas.ativos = []
+    agent.processar({"de": "5584999999999", "texto": "Ligue o ventilador se a umidade cair abaixo de 30"})
+    agent.processar({"de": "5584999999999", "texto": "Ligue a bomba de irrigação caso a umidade esteja abaixo de 40"})
+    assert ferramentas.alertas.ativos[-1]["valor"] == 40 and "acao" not in ferramentas.alertas.ativos[-1]
+
+
+def test_resposta_do_alerta_sai_do_que_foi_feito(tmp_path):
+    from agente.orchestrator import frase_alerta
+    assert frase_alerta({"sensor": "temperatura", "condicao": "acima", "valor": 30, "acao": "ligar_ventilador"}, {"resultado": "{}"}) == "Combinado: quando a temperatura passar de 30°C, ligo o ventilador e te aviso."
+    assert frase_alerta({"sensor": "umidade", "condicao": "abaixo", "valor": 40}, {"resultado": "{}"}) == "Combinado: te aviso quando a umidade cair abaixo de 40%."
+    assert frase_alerta({"sensor": "umidade", "condicao": "acima", "valor": 60, "acao": "desligar_bomba"}, {"resultado": "condição já vale agora; feito agora: bomba desligada"}).endswith("deixei a bomba desligada.")
+
+
+class FakeTranscritor:
+    def __init__(self, texto):
+        self.texto = texto
+
+    def transcrever(self, audio):
+        if isinstance(self.texto, Exception):
+            raise self.texto
+        return self.texto
+
+
+AUDIO = {"mimetype": "audio/ogg; codecs=opus", "base64": "AAAA"}
+
+
+def test_audio_transcrito_segue_como_texto():
+    model = FakeModel([("Está 23,4 °C.", [])])
+    agent, mqtt, _, audit, _, _ = setup(None, model)
+    agent.transcritor = FakeTranscritor("qual a temperatura agora")
+    agent.processar({"de": "5584999999999", "texto": "", "audio": AUDIO})
+    resposta = mqtt.mensagens[-1][0][1]["texto"]
+    assert resposta.startswith("🎤 Entendi: “qual a temperatura agora”")
+    assert audit.items[-1]["mensagem"] == "qual a temperatura agora" and audit.items[-1]["audio"]
+
+
+def test_audio_nao_confirma_bomba():
+    agent, mqtt, _, _, _, pend = setup(None, FakeModel([]))
+    agent.transcritor = FakeTranscritor("sim")
+    numero = "5584999999999"
+    pend[numero] = {"nome": "bomba", "acao": "ligar", "minutos": 5, "expira": time.time() + 50}
+    agent.processar({"de": numero, "texto": "", "audio": AUDIO})
+    assert numero in pend
+    assert all(m[0][0] != "estufa/dispositivo/bomba/set" for m in mqtt.mensagens)
+    assert "digite SIM" in mqtt.mensagens[-1][0][1]["texto"]
+
+
+def test_audio_sem_transcricao_pede_texto():
+    agent, mqtt, _, _, _, _ = setup(None, FakeModel([]))
+    agent.transcritor = FakeTranscritor(RuntimeError("falhou"))
+    agent.processar({"de": "5584999999999", "texto": "", "audio": AUDIO})
+    assert mqtt.mensagens[-1][0][1]["texto"] == "Não consegui entender o áudio, mande em texto."
+    agent.transcritor = None
+    agent.processar({"de": "5584999999999", "texto": "", "audio": AUDIO})
+    assert mqtt.mensagens[-1][0][1]["texto"] == "Ainda não entendo áudio, mande em texto."

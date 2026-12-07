@@ -13,6 +13,14 @@ from .alerts import Alertas
 from .graphs import Graficos
 from .tools import RegistroFerramentas, TOPICOS_COMANDO
 from .orchestrator import Orquestrador
+from .voz import Transcritor
+
+
+def _tentar(funcao):
+    try:
+        funcao()
+    except Exception:
+        logging.exception("whisper não carregou; áudios vão pedir texto")
 
 
 def main():
@@ -32,7 +40,11 @@ def main():
 
     alertas = Alertas(mqtt, callback_acao=executar_acao_alerta, timezone=config.tz, ha=ha)
     ferramentas = RegistroFerramentas(config, ha, mqtt, alertas, agenda, graficos, pendencias)
-    orquestrador = Orquestrador(config, ha, modelo, ferramentas, mqtt, auditoria)
+    transcritor = Transcritor(config.whisper_modelo) if config.whisper_modelo else None
+    if transcritor:
+        # carrega (e na primeira vez baixa) o modelo já na subida, para o primeiro áudio não esperar
+        threading.Thread(target=lambda: _tentar(transcritor.carregar), daemon=True).start()
+    orquestrador = Orquestrador(config, ha, modelo, ferramentas, mqtt, auditoria, transcritor)
     fila = queue.Queue()
 
     def worker():

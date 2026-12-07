@@ -83,7 +83,7 @@ Quem recebe um `.../set` válido aplica e publica o `.../estado` correspondente.
 ```
 
 - `de`: só dígitos, com DDI e DDD. O bot só publica mensagens de números autorizados.
-- `audio`: `null` ou `{"mimetype": "audio/ogg; codecs=opus", "base64": "..."}` quando for mensagem de voz (até 2 MB). Nesse caso `texto` vem `""`.
+- `audio`: `null` ou `{"mimetype": "audio/ogg; codecs=opus", "base64": "..."}` quando for mensagem de voz (até 2 MB). Nesse caso `texto` vem `""`. O agente transcreve o áudio com o Whisper e segue com o texto; o HA ignora (não começa com `/`).
 
 ### 5.2 `bot/saida` (HA ou agente -> bot)
 
@@ -231,6 +231,7 @@ Todas ficam no `.env` da raiz (fora do git). O `.env.example` traz a lista com v
 | `CONFIRMACAO_EXPIRA_S` | agente | `120` |
 | `AGENTE_MAX_ITERACOES` | agente | `4` |
 | `RESUMO_HORA` | agente | `18:00` |
+| `WHISPER_MODELO` | agente | `base` (modelo do faster-whisper para voz; vazio desliga) |
 
 Números brasileiros: o WhatsApp às vezes identifica celulares antigos sem o nono dígito. Ao comparar com `NUMEROS_AUTORIZADOS`, `55 84 9XXXX-XXXX` e `55 84 XXXX-XXXX` contam como o mesmo número.
 

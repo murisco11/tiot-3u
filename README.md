@@ -92,6 +92,7 @@ Envie pedidos em texto ao chat consigo mesmo. Exemplos:
 - “Liga a bomba por 5 minutos.” O agente pede `SIM`; qualquer outra resposta cancela.
 - “Me manda o gráfico da temperatura das últimas 6 horas.”
 - “Faz o resumo do dia.”
+- Mensagem de voz: o agente transcreve com o Whisper (`faster-whisper`, local, modelo em `WHISPER_MODELO`), mostra o que entendeu (“🎤 Entendi: …”) e segue como se fosse texto. A confirmação da bomba só vale com `SIM` digitado.
 
 ### Comandos diretos
 
@@ -204,6 +205,7 @@ A configuração exportada está em [`homeassistant/config/`](homeassistant/conf
 
 - `whatsapp-web.js` não é integração oficial do WhatsApp; depende do WhatsApp Web e pode deixar de funcionar ou levar ao bloqueio do número. O QR e o uso real ainda precisam ser testados pelo aluno.
 - Um modelo de 3B pode errar, sobretudo em conversa longa; existe correção para alegações de ação sem tool, mas ela não torna o modelo infalível.
+- A transcrição de voz pode errar números e nomes; por isso a resposta mostra o texto entendido e a bomba não é confirmada por áudio. Na primeira subida o modelo do Whisper é baixado para `agente/dados/whisper`.
 - Temporizadores iniciados pelo agente se perdem se ele reiniciar. Como proteção adicional, o Home Assistant desliga a bomba após 10 minutos.
 - Minutos acima de 30 °C são estimados pelos intervalos entre amostras.
 - Resumo diário depende de histórico do HA desde 00:00. Regas de férias, limite de bomba, aviso de agente offline e aparência final no navegador constam como não testados nas NOTAS do HA.
